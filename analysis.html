@@ -1,0 +1,138 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine - Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<style>
+.acard{background:var(--lnds-bg-surface-default);border:1.5px solid var(--lnds-border-default);border-radius:var(--lnds-corner-4);padding:20px 18px;display:flex;flex-direction:column;gap:10px;cursor:pointer;text-decoration:none;color:inherit;transition:border-color .2s,box-shadow .2s;}
+.acard:hover{box-shadow:var(--lnds-elevation-2);}
+.ci{width:38px;height:38px;border-radius:var(--lnds-corner-4);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.ci svg{width:17px;height:17px;}
+.card-title{;font:var(--lnds-type-heading-04);color:var(--lnds-text-primary);letter-spacing:-.01em;margin-bottom:2px;}
+.card-desc{font-size:0.75rem;color:var(--lnds-text-secondary);line-height:1.6;}
+.feats{display:flex;flex-direction:column;gap:4px;margin-top:4px;}
+.feat{display:flex;align-items:flex-start;gap:6px;font-size:0.75rem;color:var(--lnds-text-secondary);}
+.feat-dot{width:4px;height:4px;border-radius:50%;flex-shrink:0;margin-top:5px;}
+.cta{display:inline-flex;align-items:center;gap:5px;padding:7px 13px;border-radius:var(--lnds-corner-2);font-size:0.75rem;font-weight:700;transition:all .15s;margin-top:4px;align-self:flex-start;}
+.cta svg{width:11px;height:11px;}
+.cards{display:grid;gap:12px;margin-bottom:28px;}
+.cards-2{grid-template-columns:1fr 1fr;}
+.cards-3{grid-template-columns:1fr 1fr 1fr;}
+.cards-4{grid-template-columns:repeat(4,1fr);}
+.cv .ci{background:var(--lnds-feedback-info-sub);}.cv .ci svg{color:var(--lnds-interactive-primary);}.cv:hover{border-color:var(--lnds-interactive-primary);}.cv .cta{background:var(--lnds-feedback-info-sub);color:var(--lnds-interactive-primary);}.cv:hover .cta{background:var(--lnds-interactive-primary);color:var(--lnds-text-primary-inverted);}
+.csky .ci{background:rgba(122,200,255,0.15);}.csky .ci svg{color:var(--lnds-feedback-info);}.csky:hover{border-color:var(--lnds-feedback-info);}.csky .cta{background:rgba(122,200,255,0.15);color:var(--lnds-feedback-info);}.csky:hover .cta{background:var(--lnds-feedback-info);color:var(--lnds-text-primary-inverted);}
+.camb .ci{background:rgba(245,218,100,0.18);}.camb .ci svg{color:var(--lnds-feedback-warning);}.camb:hover{border-color:var(--lnds-feedback-warning);}.camb .cta{background:rgba(245,218,100,0.18);color:var(--lnds-feedback-warning);}.camb:hover .cta{background:var(--lnds-feedback-warning);color:var(--lnds-text-primary-inverted);}
+.cgrn .ci{background:rgba(115,186,120,0.18);}.cgrn .ci svg{color:var(--lnds-feedback-success);}.cgrn:hover{border-color:var(--lnds-feedback-success);}.cgrn .cta{background:rgba(115,186,120,0.18);color:var(--lnds-feedback-success);}.cgrn:hover .cta{background:var(--lnds-feedback-success);color:var(--lnds-text-primary-inverted);}
+.cros .ci{background:rgba(247,144,139,0.18);}.cros .ci svg{color:var(--lnds-feedback-critical);}.cros:hover{border-color:var(--lnds-feedback-critical);}.cros .cta{background:rgba(247,144,139,0.18);color:var(--lnds-feedback-critical);}.cros:hover .cta{background:var(--lnds-feedback-critical);color:var(--lnds-text-primary-inverted);}
+.cind .ci{background:var(--lnds-feedback-info-sub);}.cind .ci svg{color:var(--lnds-interactive-primary);}.cind:hover{border-color:var(--lnds-interactive-primary);}.cind .cta{background:var(--lnds-feedback-info-sub);color:var(--lnds-interactive-primary);}.cind:hover .cta{background:var(--lnds-interactive-primary);color:var(--lnds-text-primary-inverted);}
+.cteal .ci{background:rgba(84,191,191,0.18);}.cteal .ci svg{color:#2F9191;}.cteal:hover{border-color:#2F9191;}.cteal .cta{background:rgba(84,191,191,0.18);color:#2F9191;}.cteal:hover .cta{background:#2F9191;color:var(--lnds-text-primary-inverted);}
+.badge-new{font:var(--lnds-type-detail-xs);letter-spacing:.07em;text-transform:uppercase;background:#966CEB;color:var(--lnds-text-primary-inverted);padding:2px 6px;border-radius:var(--lnds-corner-1);margin-left:6px;}
+@media(max-width:720px){.cards-3,.cards-4{grid-template-columns:1fr 1fr;}}
+@media(max-width:480px){.cards-2,.cards-3,.cards-4{grid-template-columns:1fr;}}
+
+/* Phase 5: focus-visible states for analysis cards */
+.acard:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:2px;border-radius:var(--lnds-corner-3);}
+</style>
+  <script>
+    // Pre-apply nav collapsed state before first paint to prevent width flash
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
+      <div class="page-title"><h1>Analysis</h1><div class="breadcrumb">Event Engine &middot; Choose a view</div></div>
+      <div class="file-chip" id="file-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="fc-name" id="fc-name"></span><span id="fc-count" style="color:var(--lnds-text-secondary)"></span></div>
+    </div>
+    <a class="header-action" href="upload.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>New upload</a>
+  </header>
+  <div class="page-body">
+    <div class="inner">
+      <div class="stats-strip" id="stats-strip"></div>
+
+      <div class="section-hd">Visualisations</div>
+      <div class="cards cards-3" style="margin-bottom:28px">
+        <a class="acard cv" href="timeline.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg></div>
+          <div><div class="card-title">Timeline</div><div class="card-desc">Swimlane chronological view with per-entity rows, zoom, and pan controls.</div>
+          <div class="feats"><div class="feat"><div class="feat-dot" style="background:var(--lnds-interactive-primary)"></div>Entity swimlanes with collision-free tracks</div><div class="feat"><div class="feat-dot" style="background:var(--lnds-interactive-primary)"></div>Zoom presets, date-range picker</div></div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </a>
+        <a class="acard csky" href="graph.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h10M7 11l10-5M7 13l10 5"/></svg></div>
+          <div><div class="card-title">Relationship Map</div><div class="card-desc">Force-directed knowledge graph of entities and co-occurrences derived from events.</div>
+          <div class="feats"><div class="feat"><div class="feat-dot" style="background:#0EA5E9"></div>Automatic entity &amp; relationship extraction</div><div class="feat"><div class="feat-dot" style="background:#0EA5E9"></div>Drag, zoom &amp; cluster filtering</div></div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </a>
+        <a class="acard camb" href="heatmap.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="4" height="4" rx=".5"/><rect x="10" y="3" width="4" height="4" rx=".5"/><rect x="17" y="3" width="4" height="4" rx=".5"/><rect x="3" y="10" width="4" height="4" rx=".5"/><rect x="10" y="10" width="4" height="4" rx=".5"/><rect x="17" y="10" width="4" height="4" rx=".5"/><rect x="3" y="17" width="4" height="4" rx=".5"/><rect x="10" y="17" width="4" height="4" rx=".5"/><rect x="17" y="17" width="4" height="4" rx=".5"/></svg></div>
+          <div><div class="card-title">Signal Heatmap</div><div class="card-desc">Impact direction x magnitude matrix with entity tiles and monthly signal timeline.</div>
+          <div class="feats"><div class="feat"><div class="feat-dot" style="background:#D97706"></div>Impact matrix by direction &amp; magnitude</div><div class="feat"><div class="feat-dot" style="background:#D97706"></div>Entity tiles sized by event volume</div></div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+        </a>
+      </div>
+
+      <div class="section-hd">Analytical Lenses <span class="badge-new">New</span></div>
+      <div class="cards cards-4">
+        <a class="acard cind" href="signal-matrix.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg></div>
+          <div><div class="card-title">Signal Matrix</div><div class="card-desc">Company x event-type heatmap showing coverage and net polarity at a glance.</div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </a>
+        <a class="acard cteal" href="event-feed.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></div>
+          <div><div class="card-title">Event Feed</div><div class="card-desc">Filterable reverse-chronological feed with smart analyst cluster detection.</div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </a>
+        <a class="acard cgrn" href="entity-profile.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+          <div><div class="card-title">Entity Profile</div><div class="card-desc">360&deg; deep-dive into a single entity - charts, co-appearing actors, full event log.</div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </a>
+        <a class="acard cros" href="polarity-scorecard.html">
+          <div class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+          <div><div class="card-title">Polarity Scorecard</div><div class="card-desc">Weighted net sentiment ranking across all entities - sortable, filterable, expandable.</div></div>
+          <span class="cta">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('analysis');
+const raw=sessionStorage.getItem('ee_events');
+if(!raw){window.location.href='upload.html';}
+const events=JSON.parse(raw);
+const fn=sessionStorage.getItem('ee_filename')||'events.json';
+const rawCount=parseInt(sessionStorage.getItem('ee_raw_count')||events.length,10);
+const dupCount=parseInt(sessionStorage.getItem('ee_dup_count')||0,10);
+const chip=document.getElementById('file-chip');
+chip.classList.add('visible');
+document.getElementById('fc-name').textContent=fn;
+document.getElementById('fc-count').textContent=events.length+(dupCount>0?' ('+dupCount+' dupes removed)':'')+' events';
+const dated=events.filter(e=>e.temporal?.date||e.date);
+const subjects=new Set(events.map(e=>e.subject).filter(Boolean));
+const entities=new Set(events.flatMap(e=>(e.entities||[]).map(en=>en.name)).filter(Boolean));
+const pos=events.filter(e=>e.impact_direction==='Positive').length;
+const neg=events.filter(e=>e.impact_direction==='Negative').length;
+[{n:rawCount,l:'Loaded'},{n:events.length,l:'After dedup'},...(dupCount>0?[{n:dupCount,l:'Dupes removed',c:'#8892A4'}]:[]),{n:dated.length,l:'Dated'},{n:subjects.size,l:'Companies'},{n:entities.size,l:'Entities'},{n:pos,l:'Positive',c:'#059669'},{n:neg,l:'Negative',c:'#DC2626'}].forEach(s=>{
+  const el=document.createElement('div');el.className='sstat';
+  el.innerHTML=`<div class="sstat-num"${s.c?` style="color:${s.c}"`:''}>${s.n}</div><div class="sstat-lbl">${s.l}</div>`;
+  document.getElementById('stats-strip').appendChild(el);
+});
+</script>
+</body>
+</html>

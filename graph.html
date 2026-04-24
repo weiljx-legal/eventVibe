@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine — Relationship Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+/* ── Graph-specific styles only — shared shell from ee-theme.css ── */
+
+/* Legend bar — scrolls horizontally, never wraps, never breaks layout */
+.legend-bar{display:flex;gap:12px;align-items:center;flex-shrink:0;padding:8px 20px;background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto;white-space:nowrap;scrollbar-width:none;}
+.legend-bar::-webkit-scrollbar{display:none;}
+.legend-item{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--text-muted);white-space:nowrap;flex-shrink:0;}
+.legend-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.legend-sep{width:1px;height:14px;background:var(--border);flex-shrink:0;margin:0 2px;}
+
+/* Graph canvas fills remaining height inside .main */
+#graph-screen{display:none;flex:1;overflow:hidden;flex-direction:column;}
+#graph-screen.on{display:flex;}
+#graph-canvas{flex:1;position:relative;overflow:hidden;}
+#graph-canvas::before{content:'';position:absolute;inset:0;background-image:radial-gradient(circle,#CBD5E1 1px,transparent 1px);background-size:28px 28px;pointer-events:none;opacity:.45;}
+svg{width:100%;height:100%;}
+
+/* Node / link styles */
+.node circle{cursor:pointer;transition:filter .2s;}
+.node:hover circle{filter:brightness(1.3) drop-shadow(0 0 10px currentColor);}
+.node text{font-family:'Lato', Arial, sans-serif;font-size:11px;fill:var(--text-primary);pointer-events:none;text-anchor:middle;}
+.node .type-label{font-size:8.5px;fill:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;}
+.node.focus-node circle{stroke-width:3.5 !important;filter:drop-shadow(0 0 14px currentColor);}
+.node.dim-node{opacity:0.22;}
+.node.hop1-node{opacity:0.85;}
+.link{stroke-opacity:.5;stroke-width:2;}
+.link.focus-link{stroke-opacity:.75;stroke-width:2;}
+.link.dim-link{stroke-opacity:.08;}
+
+/* Hover tooltip */
+#tooltip{position:absolute;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--tc,var(--accent));padding:14px 16px;border-radius:10px;font-size:12px;line-height:1.7;pointer-events:none;opacity:0;transition:opacity .15s;max-width:280px;z-index:100;box-shadow:var(--shadow-md);}
+#tooltip.on{opacity:1;}
+#tooltip h3{font-family:'Lato', Arial, sans-serif;font-size:13px;font-weight:700;margin-bottom:6px;color:var(--text-primary);}
+#tooltip .row{color:var(--text-muted);font-size:12px;}
+#tooltip .row span{color:var(--text-primary);font-weight:500;}
+#tooltip .tip-hint{font-size:10px;color:var(--accent);font-weight:700;margin-top:8px;}
+
+/* Stats bar & controls */
+.stats-bar{position:absolute;bottom:16px;left:20px;display:flex;gap:20px;font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);z-index:10;background:var(--surface);border:1px solid var(--border);padding:10px 18px;border-radius:10px;box-shadow:var(--shadow-md);font-weight:500;}
+.stats-bar strong{color:var(--text-primary);font-size:18px;font-family:'Lato', Arial, sans-serif;display:block;font-weight:700;letter-spacing:-.02em;line-height:1.2;}
+/* controls removed */
+
+/* Node event picker */
+.node-picker{position:fixed;z-index:250;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);width:340px;max-height:460px;display:none;flex-direction:column;overflow:hidden;}
+.node-picker.open{display:flex;}
+.node-picker-hd{padding:12px 14px 10px;border-bottom:1px solid var(--border-light);flex-shrink:0;display:flex;align-items:center;gap:10px;}
+.node-picker-avatar{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-family:'Lato', Arial, sans-serif;font-size:13px;font-weight:800;color:#fff;flex-shrink:0;}
+.node-picker-info{flex:1;min-width:0;}
+.node-picker-title{font-family:'Lato', Arial, sans-serif;font-size:13px;font-weight:800;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.node-picker-sub{font-size:10px;color:var(--accent);font-family:'Lato', Arial, sans-serif;margin-top:2px;}
+.node-picker-close{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:5px;font-size:15px;color:var(--text-muted);transition:background .12s;cursor:pointer;border:none;background:none;flex-shrink:0;}
+.node-picker-close:hover{background:var(--bg);color:var(--text-primary);}
+.node-picker-list{overflow-y:auto;padding:4px 0;}
+.np-ev-row{padding:10px 14px;cursor:pointer;transition:background .1s;display:flex;flex-direction:column;gap:5px;border-bottom:1px solid var(--border-light);}
+.np-ev-row:hover{background:var(--surface-2);}
+.np-ev-row:last-child{border-bottom:none;}
+.np-ev-subject{font-size:10px;font-weight:700;color:var(--accent);font-family:'Lato', Arial, sans-serif;}
+.np-ev-desc{font-size:12px;color:var(--text-primary);line-height:1.45;}
+.np-ev-meta{display:flex;gap:4px;flex-wrap:wrap;align-items:center;}
+.np-ev-date{font-size:10px;color:var(--text-muted);font-family:'Lato', Arial, sans-serif;margin-left:auto;}
+.picker-backdrop{position:fixed;inset:0;z-index:249;display:none;}
+.picker-backdrop.open{display:block;}
+
+/* ── Entity Filter Bar ──────────────────────────────────────── */
+.entity-filter-bar{
+  display:flex;align-items:center;gap:12px;
+  padding:10px 20px;
+  background:var(--surface);
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+  z-index:20;
+}
+.ef-label{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap;}
+
+/* Combobox container */
+.ef-combobox{position:relative;flex:0 0 320px;}
+.ef-input-row{display:flex;align-items:center;gap:0;background:var(--bg);border:1.5px solid var(--border);border-radius:8px;transition:border-color .15s;overflow:hidden;}
+.ef-combobox:focus-within .ef-input-row{border-color:var(--accent);}
+.ef-type-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-left:10px;}
+.ef-input{flex:1;border:none;background:transparent;font-family:'Lato', Arial, sans-serif;font-size:13px;font-weight:500;color:var(--text-primary);padding:8px 10px;outline:none;min-width:0;}
+.ef-input::placeholder{color:var(--text-muted);font-weight:400;}
+.ef-clear{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border:none;background:none;cursor:pointer;color:var(--text-muted);font-size:14px;border-radius:4px;flex-shrink:0;margin-right:4px;transition:color .1s;}
+.ef-clear:hover{color:var(--text-primary);}
+.ef-dropdown{
+  position:absolute;top:calc(100% + 4px);left:0;right:0;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:8px;box-shadow:var(--shadow-lg);
+  max-height:280px;overflow-y:auto;
+  display:none;z-index:300;
+}
+.ef-dropdown.open{display:block;}
+.ef-opt{
+  display:flex;align-items:center;gap:9px;
+  padding:8px 12px;cursor:pointer;
+  border-bottom:1px solid var(--border-light);
+  transition:background .1s;
+}
+.ef-opt:last-child{border-bottom:none;}
+.ef-opt:hover,.ef-opt.selected{background:var(--accent-light);}
+.ef-opt.selected .ef-opt-name{color:var(--accent);}
+.ef-opt-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.ef-opt-name{font-size:12px;font-weight:600;color:var(--text-primary);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ef-opt-type{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;}
+.ef-opt-count{font-size:10px;color:var(--text-muted);font-family:'Lato', Arial, sans-serif;white-space:nowrap;background:var(--bg);padding:1px 6px;border-radius:4px;}
+
+/* Hop badges in stats */
+.ef-hop-info{
+  font-size:11px;color:var(--text-muted);
+  display:flex;align-items:center;gap:6px;
+}
+.ef-hop-info strong{font-family:'Lato', Arial, sans-serif;font-size:13px;font-weight:700;color:var(--text-primary);}
+.ef-hop-badge{
+  font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;
+  padding:2px 7px;border-radius:4px;white-space:nowrap;
+}
+.ef-hop-badge.h0{background:#EDE9FE;color:#7C3AED;}
+.ef-hop-badge.h1{background:#DBEAFE;color:#2563EB;}
+.ef-hop-badge.h2{background:#DCFCE7;color:#16A34A;}
+</style>
+  <script>
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+
+<nav class="sb" id="ee-nav"></nav>
+
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon" style="background:#E0F2FE">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#0EA5E9">
+          <circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/>
+          <path d="M7 12h10M7 11l10-5M7 13l10 5"/>
+        </svg>
+      </div>
+      <div class="page-title">
+        <h1>Relationship Map</h1>
+        <div class="breadcrumb">Event Engine · Entity Graph</div>
+      </div>
+      <div class="file-chip" id="file-chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <path d="M14 2v6h6"/>
+        </svg>
+        <span class="fc-name" id="fc-name"></span>
+      </div>
+    </div>
+    <a class="header-action" href="analysis.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All views
+    </a>
+  </header>
+  <!-- Legend bar: sits below header, scrolls horizontally, never wraps -->
+  <div class="legend-bar" id="legend" style="display:none">
+    <span class="ef-label" style="font-size:10px;white-space:nowrap">Nodes:</span>
+    <div class="legend-item"><div class="legend-dot" style="background:#5B50F5"></div>Company</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#7C3AED"></div>Person</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#D97706"></div>Product</div>
+    <div class="legend-sep"></div>
+    <span class="ef-label" style="font-size:10px;white-space:nowrap">Edges:</span>
+    <div class="legend-item"><div class="legend-dot" style="background:#DC2626;border-radius:2px"></div>M&amp;A</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#0891B2;border-radius:2px"></div>Partnership</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#7C3AED;border-radius:2px"></div>Strategy</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#059669;border-radius:2px"></div>Financial</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#F59E0B;border-radius:2px"></div>Leadership</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#0EA5E9;border-radius:2px"></div>Analyst</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#10B981;border-radius:2px"></div>Expansion</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#94A3B8;border-radius:2px"></div>Other</div>
+  </div>
+
+  <!-- No-data screen -->
+  <div class="no-data" id="nodata-screen" style="display:none">
+    <div class="no-data-icon">🕸️</div>
+    <h2>No events loaded</h2>
+    <p>Upload a JSON file to explore entity relationships and co-occurrences.</p>
+    <a class="btn-primary" href="upload.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Upload events
+    </a>
+  </div>
+
+  <!-- Graph screen -->
+  <div id="graph-screen">
+
+    <!-- ── Entity Filter Bar ── -->
+    <div class="entity-filter-bar" id="entity-filter-bar" style="display:none">
+      <span class="ef-label">Focus entity</span>
+      <div class="ef-combobox" id="ef-combobox">
+        <div class="ef-input-row">
+          <div class="ef-type-dot" id="ef-type-dot"></div>
+          <input type="text" class="ef-input" id="ef-input" placeholder="Search entities…" autocomplete="off" spellcheck="false">
+          <button class="ef-clear" id="ef-clear" title="Clear search" style="display:none">✕</button>
+        </div>
+        <div class="ef-dropdown" id="ef-dropdown"></div>
+      </div>
+      <div class="ef-hop-info" id="ef-hop-info"></div>
+    </div>
+
+    <div id="graph-canvas">
+      <svg id="svg"></svg>
+      <div id="tooltip"></div>
+      <div class="stats-bar">
+        <div><strong id="stat-nodes">0</strong>Entities</div>
+        <div><strong id="stat-links">0</strong>Relationships</div>
+        <div><strong id="stat-events">0</strong>Source Events</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Node event picker -->
+<div class="picker-backdrop" id="picker-backdrop" onclick="closePicker()"></div>
+<div class="node-picker" id="node-picker">
+  <div class="node-picker-hd">
+    <div class="node-picker-avatar" id="picker-avatar"></div>
+    <div class="node-picker-info">
+      <div class="node-picker-title" id="picker-title"></div>
+      <div class="node-picker-sub"   id="picker-sub"></div>
+    </div>
+    <button class="node-picker-close" onclick="closePicker()">✕</button>
+  </div>
+  <div class="node-picker-list" id="picker-list"></div>
+</div>
+
+<script src="ee-shared.js"></script>
+<script>
+// ── BOOT ─────────────────────────────────────────────────────
+EE.buildNav('graph');
+
+// ── GRAPH CONFIGURATION ──────────────────────────────────────
+let _graphConfig = {
+  showSectorPeers: false,
+  minNodeEvents:   1,
+  adaptiveForces:  true,
+  focusEntity:     null,   // currently focused entity id (2-hop mode)
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  const raw = sessionStorage.getItem('ee_events');
+  const fn  = sessionStorage.getItem('ee_filename') || 'events.json';
+
+  if (!raw) {
+    document.getElementById('nodata-screen').style.display = 'flex';
+    return;
+  }
+
+  const chip = document.getElementById('file-chip');
+  chip.classList.add('visible');
+  document.getElementById('fc-name').textContent = fn;
+
+  buildAndRender(JSON.parse(raw));
+});
+
+// ── COLOUR MAP ───────────────────────────────────────────────
+// Node colours
+const NODE_COLOR = {
+  company:'#5B50F5', product:'#D97706', person:'#7C3AED',
+  location:'#0EA5E9', default:'#94A3B8',
+};
+
+// Edge categories — mapped from event_type URN codes and keywords.
+// Each category has a colour and a human label for the legend.
+const EDGE_CAT = {
+  ma:          { color:'#DC2626', label:'M&A / Acquisition' },
+  partnership: { color:'#0891B2', label:'Partnership' },
+  strategic:   { color:'#7C3AED', label:'Strategy & Positioning' },
+  financial:   { color:'#059669', label:'Financial Performance' },
+  leadership:  { color:'#F59E0B', label:'Leadership Change' },
+  analyst:     { color:'#0EA5E9', label:'Analyst Action' },
+  expansion:   { color:'#10B981', label:'Market Expansion' },
+  peer:        { color:'#CBD5E1', label:'Sector Peer' },
+  default:     { color:'#94A3B8', label:'Other' },
+};
+
+// Map event_type (free-text name or URN code) → edge category key
+function edgeCat(event_type, signal_status) {
+  // Try URN code first if present
+  const urn = (event_type||'').replace('urn:events-type:','');
+  if (/002-02[25]|002-028/.test(urn)) return 'ma';
+  if (/002-023|002-024/.test(urn))    return 'partnership';
+  if (/002-00[145]|002-03[01]/.test(urn)) return 'strategic';
+  if (/002-008/.test(urn))            return 'expansion';
+  if (/002-029/.test(urn))            return 'leadership';
+  if (/001-02[01]/.test(urn))         return 'analyst';
+  if (/001-0\d\d/.test(urn))          return 'financial';
+  // Free-text name matching (actual values from event_type field)
+  const t = urn.toLowerCase();
+  if (/acqui|merger|divest|m&a|ownership|buy.posture/.test(t))          return 'ma';
+  if (/partner|joint.venture|alliance|ecosystem|platform/.test(t))      return 'partnership';
+  if (/leadership|transition|executive|appoint|ceo|cfo|cto/.test(t))   return 'leadership';
+  if (/analyst|rating|coverage|upgrade|downgrade/.test(t))             return 'analyst';
+  if (/geograph|expansion|market.entry|vertical|segment|region/.test(t)) return 'expansion';
+  if (/earning|revenue|profit|financ|guidance|debt|equity|credit|capex|liquidity|capital.alloc/.test(t)) return 'financial';
+  if (/strateg|reposit|pivot|roadmap|plan|posture|reorientation|proposition|commercial|delivery/.test(t)) return 'strategic';
+  return 'default';
+}
+
+const nodeColor = t => NODE_COLOR[(t||'').toLowerCase()] || NODE_COLOR.default;
+const edgeColor = cat => (EDGE_CAT[cat] || EDGE_CAT.default).color;
+
+// ── GRAPH DERIVATION ─────────────────────────────────────────
+// ── GRAPH DERIVATION ─────────────────────────────────────────
+function deriveGraph(events) {
+  const nodeMap = new Map(), linkSet = new Map();
+
+  // Only entities that are the Subject of at least one event become nodes.
+  // Non-subject entities (Analysts, Targets, etc.) can still be referenced
+  // in edges but do not appear as standalone nodes.
+  const subjectNames = new Set(events.map(ev => {
+    const subEnt = (ev.entities||[]).find(e => e.role === 'Subject');
+    return subEnt ? subEnt.name : (ev.subject || '');
+  }).filter(Boolean));
+
+  function upsertNode(name, type, extra) {
+    if (!name || !subjectNames.has(name)) return;
+    if (!nodeMap.has(name)) nodeMap.set(name, { id:name, type:type||'company', details:{...extra}, eventCount:0 });
+    else { const n = nodeMap.get(name); if (type && n.type === 'company') n.type = type; Object.assign(n.details, extra); }
+    nodeMap.get(name).eventCount++;
+  }
+  function upsertLink(src, tgt, rel, cat, details) {
+    // Only create an edge if both endpoints are subject-nodes
+    if (!src || !tgt || src === tgt) return;
+    if (!subjectNames.has(src) || !subjectNames.has(tgt)) return;
+    const key = `${src}→${tgt}::${rel}`;
+    if (!linkSet.has(key)) linkSet.set(key, { source:src, target:tgt, rel, color:edgeColor(cat), cat, details });
+  }
+
+  // Index events by article_id so we can create co-article subject edges
+  const articleSubjects = {};
+  events.forEach(ev => {
+    const aid = ev.article_id || ev._article_id;
+    if (!aid) return;
+    if (!articleSubjects[aid]) articleSubjects[aid] = [];
+    const subEnt = (ev.entities||[]).find(e => e.role === 'Subject');
+    const subjectId = subEnt ? subEnt.name : (ev.subject || '');
+    if (subjectId && subjectNames.has(subjectId) && !articleSubjects[aid].includes(subjectId))
+      articleSubjects[aid].push({ id: subjectId, et: ev.event_type||'', ss: ev.signal_status||'' });
+  });
+
+  events.forEach(ev => {
+    const entities = ev.entities||[], et = ev.event_type||'', ss = ev.signal_status||'', subject = ev.subject||'';
+    const eCat = edgeCat(et, ss), label = et, meta = ev.metadata||{};
+
+    // Register subject node
+    const subEnt = entities.find(e => e.role === 'Subject');
+    const subjectId = subEnt ? subEnt.name : subject;
+    if (subjectId) upsertNode(subjectId, subEnt ? subEnt.entity_type : 'company', {});
+
+    // Build edges from explicit entity roles
+    entities.forEach(ent => {
+      if (!subjectId || ent.name === subjectId) return;
+      if (ent.role === 'Analyst')
+        upsertLink(ent.name, subjectId, label, eCat, {event_type:et, ...meta});
+      else if (ent.role === 'Target' || ent.role === 'Investor' || ent.role === 'Lender')
+        upsertLink(subjectId, ent.name, label, eCat, {event_type:et, signal_status:ss, ...meta});
+      else if (ent.role === 'Acquirer')
+        upsertLink(ent.name, subjectId, label, 'ma', {event_type:et, signal_status:ss, ...meta});
+      else if (ent.role === 'Asset') {
+        upsertLink(subjectId, ent.name, 'ACQUIRING ASSET', eCat, {event_type:et, ...meta});
+        const seller = entities.find(e => e.role === 'Target');
+        if (seller) upsertLink(seller.name, ent.name, 'OWNS', 'product', {});
+      } else if (ent.role === 'Partner') {
+        upsertLink(subjectId, ent.name, label, 'partnership', {event_type:et, ...meta});
+        upsertLink(ent.name, subjectId, label, 'partnership', {});
+      }
+    });
+  });
+
+  // Co-article edges: subjects that appear in the same article are related
+  // Use the category of the event that links them
+  Object.values(articleSubjects).forEach(subs => {
+    if (subs.length < 2) return;
+    for (let i = 0; i < subs.length; i++) {
+      for (let j = i + 1; j < subs.length; j++) {
+        const cat = edgeCat(subs[i].et || subs[j].et, subs[i].ss || subs[j].ss);
+        upsertLink(subs[i].id, subs[j].id, subs[i].et || subs[j].et || 'Co-article', cat, {});
+      }
+    }
+  });
+
+  // Sector peer edges (subjects only — already guaranteed by upsertLink guard)
+  const peerGroups = {};
+  events.forEach(ev => {
+    const key = `${ev.event_category}::${ev.temporal?.date||'undated'}`;
+    if (!peerGroups[key]) peerGroups[key] = [];
+    if (ev.subject) peerGroups[key].push(ev.subject);
+  });
+  Object.entries(peerGroups).forEach(([key, subjects]) => {
+    const uniq = [...new Set(subjects)]; if (uniq.length < 2) return;
+    for (let i = 0; i < uniq.length; i++)
+      for (let j = i + 1; j < uniq.length; j++)
+        upsertLink(uniq[i], uniq[j], 'SECTOR PEER', 'peer', {category: key.split('::')[0]});
+  });
+
+  return { nodes: [...nodeMap.values()], links: [...linkSet.values()] };
+}
+
+
+// ── 2-HOP NEIGHBOURHOOD ───────────────────────────────────────
+function get2HopNodeIds(allLinks, focusId) {
+  const hop0 = new Set([focusId]);
+  const hop1 = new Set([focusId]);
+
+  // 1st hop
+  allLinks.forEach(l => {
+    const s = typeof l.source === 'object' ? l.source.id : l.source;
+    const t = typeof l.target === 'object' ? l.target.id : l.target;
+    if (s === focusId) hop1.add(t);
+    if (t === focusId) hop1.add(s);
+  });
+
+  // 2nd hop
+  const hop2 = new Set(hop1);
+  allLinks.forEach(l => {
+    const s = typeof l.source === 'object' ? l.source.id : l.source;
+    const t = typeof l.target === 'object' ? l.target.id : l.target;
+    if (hop1.has(s) && !hop0.has(s)) hop2.add(t);
+    if (hop1.has(t) && !hop0.has(t)) hop2.add(s);
+  });
+
+  return { hop0, hop1, hop2 };
+}
+
+// ── INTELLIGENT FILTERING ────────────────────────────────────
+function deriveGraphFiltered(rawEvents) {
+  const { nodes: allNodes, links: allLinks } = deriveGraph(rawEvents);
+
+  // Degree map for entity filter sorting
+  _degreeMap = {};
+  allLinks.forEach(l => {
+    const s = l.source, t = l.target;
+    _degreeMap[s] = (_degreeMap[s]||0) + 1;
+    _degreeMap[t] = (_degreeMap[t]||0) + 1;
+  });
+
+  let filteredNodes = allNodes.filter(n => n.eventCount >= _graphConfig.minNodeEvents);
+  const nodeIds = new Set(filteredNodes.map(n => n.id));
+  let filteredLinks = allLinks.filter(l => nodeIds.has(l.source) && nodeIds.has(l.target));
+  if (!_graphConfig.showSectorPeers) {
+    filteredLinks = filteredLinks.filter(l => l.rel !== 'SECTOR PEER');
+  }
+
+  // Apply 2-hop focus if an entity is selected
+  let hopMap = null;
+  if (_graphConfig.focusEntity && nodeIds.has(_graphConfig.focusEntity)) {
+    const { hop0, hop1, hop2 } = get2HopNodeIds(filteredLinks, _graphConfig.focusEntity);
+    filteredNodes = filteredNodes.filter(n => hop2.has(n.id));
+    filteredLinks = filteredLinks.filter(l => hop2.has(l.source) && hop2.has(l.target));
+    hopMap = { hop0, hop1, hop2 };
+  }
+
+  return { nodes: filteredNodes, links: filteredLinks, hopMap, allNodes, allLinks };
+}
+
+// ── EVENT INDEX ───────────────────────────────────────────────
+let _eventsByEntity = {};
+let _degreeMap = {};
+
+function buildEventIndex(rawEvents) {
+  _eventsByEntity = {};
+  rawEvents.forEach(ev => {
+    const names = new Set();
+    if (ev.subject) names.add(ev.subject);
+    (ev.entities || []).forEach(en => { if (en.name) names.add(en.name); });
+    names.forEach(name => {
+      if (!_eventsByEntity[name]) _eventsByEntity[name] = [];
+      _eventsByEntity[name].push(ev);
+    });
+  });
+}
+
+// ── ENTITY FILTER UI ──────────────────────────────────────────
+let _filterNodes = []; // sorted list for the dropdown
+let _filterQuery = '';
+
+function populateEntityFilter(allNodes) {
+  // Sort by combined score: eventCount + degree
+  _filterNodes = [...allNodes].sort((a, b) => {
+    const sa = a.eventCount + (_degreeMap[a.id]||0);
+    const sb = b.eventCount + (_degreeMap[b.id]||0);
+    return sb - sa;
+  });
+
+  // Auto-select best entity on first load (if no focus yet set)
+  if (!_graphConfig.focusEntity && _filterNodes.length > 0) {
+    _graphConfig.focusEntity = _filterNodes[0].id;
+  }
+
+  // Show filter bar
+  document.getElementById('entity-filter-bar').style.display = 'flex';
+
+  renderFilterDropdown('');
+  updateFilterDisplay();
+}
+
+function renderFilterDropdown(query) {
+  _filterQuery = query.toLowerCase().trim();
+  const dd = document.getElementById('ef-dropdown');
+  const current = _graphConfig.focusEntity;
+
+  const matches = _filterQuery
+    ? _filterNodes.filter(n => n.id.toLowerCase().includes(_filterQuery))
+    : _filterNodes;
+
+  if (!matches.length) {
+    dd.innerHTML = '<div style="padding:12px 14px;font-size:12px;color:var(--text-muted)">No entities found</div>';
+    return;
+  }
+
+  dd.innerHTML = matches.slice(0, 100).map(n => {
+    const col  = nodeColor(n.type);
+    const deg  = _degreeMap[n.id] || 0;
+    const sel  = n.id === current ? ' selected' : '';
+    return `<div class="ef-opt${sel}" data-id="${EE.he(n.id)}" onclick="selectEntity(this.dataset.id)">
+      <div class="ef-opt-dot" style="background:${col}"></div>
+      <span class="ef-opt-name">${EE.he(n.id)}</span>
+      <span class="ef-opt-type">${EE.he(n.type)}</span>
+      <span class="ef-opt-count">${n.eventCount}ev · ${deg}rel</span>
+    </div>`;
+  }).join('');
+}
+
+function updateFilterDisplay() {
+  const id  = _graphConfig.focusEntity;
+  const node = _filterNodes.find(n => n.id === id);
+  const input = document.getElementById('ef-input');
+  const dot   = document.getElementById('ef-type-dot');
+  const clear = document.getElementById('ef-clear');
+
+  if (node) {
+    input.value = node.id;
+    dot.style.background = nodeColor(node.type);
+    clear.style.display = '';
+  } else {
+    input.value = '';
+    dot.style.background = 'var(--border)';
+    clear.style.display = 'none';
+  }
+}
+
+function updateHopInfo(hopMap) {
+  const info = document.getElementById('ef-hop-info');
+  if (!hopMap) { info.innerHTML = ''; return; }
+  const h0 = hopMap.hop0.size;
+  const h1 = hopMap.hop1.size - h0;
+  const h2 = hopMap.hop2.size - hopMap.hop1.size;
+  info.innerHTML =
+    `<span class="ef-hop-badge h0">Focus ×${h0}</span>
+     <span class="ef-hop-badge h1">1 hop ×${h1}</span>
+     <span class="ef-hop-badge h2">2 hops ×${h2}</span>`;
+}
+
+function selectEntity(id) {
+  _graphConfig.focusEntity = id;
+  updateFilterDisplay();
+  closeFilterDropdown();
+  buildAndRender(_rawEvents);
+}
+
+function openFilterDropdown() {
+  renderFilterDropdown('');
+  document.getElementById('ef-dropdown').classList.add('open');
+}
+
+function closeFilterDropdown() {
+  document.getElementById('ef-dropdown').classList.remove('open');
+  // Restore display value in case user typed a partial search
+  updateFilterDisplay();
+}
+
+// Wire up filter input events
+window.addEventListener('DOMContentLoaded', () => {
+  const input = document.getElementById('ef-input');
+  const dd    = document.getElementById('ef-dropdown');
+  const clear = document.getElementById('ef-clear');
+
+  input.addEventListener('focus', () => {
+    input.select();
+    openFilterDropdown();
+  });
+
+  input.addEventListener('input', () => {
+    renderFilterDropdown(input.value);
+    dd.classList.add('open');
+    document.getElementById('ef-type-dot').style.background = 'var(--border)';
+    clear.style.display = input.value ? '' : 'none';
+  });
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeFilterDropdown(); input.blur(); }
+    if (e.key === 'Enter') {
+      const first = dd.querySelector('.ef-opt');
+      if (first) selectEntity(first.dataset.id);
+    }
+  });
+
+  clear.addEventListener('click', () => {
+    _graphConfig.focusEntity = null;
+    input.value = '';
+    document.getElementById('ef-type-dot').style.background = 'var(--border)';
+    clear.style.display = 'none';
+    closeFilterDropdown();
+    buildAndRender(_rawEvents);
+  });
+
+  // Close dropdown on outside click
+  document.addEventListener('click', e => {
+    if (!document.getElementById('ef-combobox').contains(e.target)) {
+      closeFilterDropdown();
+    }
+  });
+});
+
+// ── NODE EVENT PICKER ─────────────────────────────────────────
+function fmtDate(d) {
+  if (!d) return '—';
+  try { return new Date(d).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'}); }
+  catch { return d; }
+}
+
+function openNodeEvents(nodeId, nodeType, clientX, clientY) {
+  const rawEvts = _eventsByEntity[nodeId] || [];
+  if (!rawEvts.length) return;
+
+  if (rawEvts.length === 1) {
+    EE.openDrawer(EE.adapt(rawEvts[0], 0));
+    return;
+  }
+
+  const picker = document.getElementById('node-picker');
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const PW = 340, PH = Math.min(rawEvts.length * 80 + 70, 460);
+  let left = clientX + 18, top = clientY - 24;
+  if (left + PW > vw - 12) left = clientX - PW - 18;
+  if (top  + PH > vh - 12) top  = vh - PH - 12;
+  if (top < 8) top = 8;
+
+  const col = nodeColor(nodeType);
+  const av  = document.getElementById('picker-avatar');
+  av.style.background = col;
+  av.textContent = EE.initials(nodeId);
+
+  document.getElementById('picker-title').textContent = nodeId;
+  document.getElementById('picker-sub').textContent   = rawEvts.length + ' events referencing this entity';
+
+  const list = document.getElementById('picker-list');
+  list.innerHTML = '';
+  rawEvts.forEach((ev, i) => {
+    const adapted = EE.adapt(ev, i);
+    const row = document.createElement('div');
+    row.className = 'np-ev-row';
+    row.innerHTML =
+      (adapted.subject !== nodeId
+        ? `<div class="np-ev-subject">${EE.he(adapted.subject)}</div>`
+        : '') +
+      `<div class="np-ev-desc">${EE.he(adapted.desc || '—')}</div>
+       <div class="np-ev-meta">
+         ${EE.dirChip(adapted.dir,{size:'sm'})}
+         ${EE.magChip(adapted.mag,{size:'sm'})}
+         ${adapted.status ? EE.statusChip(adapted.status,{size:'sm'}) : ''}
+         <span class="np-ev-date">${fmtDate(adapted.date)}</span>
+       </div>`;
+    row.addEventListener('click', () => { closePicker(); EE.openDrawer(adapted); });
+    list.appendChild(row);
+  });
+
+  picker.style.left = left + 'px';
+  picker.style.top  = top  + 'px';
+  picker.classList.add('open');
+  document.getElementById('picker-backdrop').classList.add('open');
+}
+
+function closePicker() {
+  document.getElementById('node-picker').classList.remove('open');
+  document.getElementById('picker-backdrop').classList.remove('open');
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePicker(); });
+
+// ── D3 RENDER ────────────────────────────────────────────────
+let simulation, showLabels = true, _rawEvents;
+
+function buildAndRender(rawEvents) {
+  _rawEvents = rawEvents;
+  buildEventIndex(rawEvents);
+
+  document.getElementById('graph-screen').classList.add('on');
+  document.getElementById('legend').style.display = 'flex';
+
+  const { nodes, links, hopMap, allNodes } = deriveGraphFiltered(rawEvents);
+  document.getElementById('stat-nodes').textContent  = nodes.length;
+  document.getElementById('stat-links').textContent  = links.length;
+  document.getElementById('stat-events').textContent = rawEvents.length;
+
+  // Populate / refresh the entity filter with all nodes
+  populateEntityFilter(allNodes);
+  updateHopInfo(hopMap);
+
+  const svgEl = document.getElementById('svg'); svgEl.innerHTML = '';
+  if (simulation) simulation.stop();
+  const svg       = d3.select('#svg');
+  const container = document.getElementById('graph-canvas');
+  showLabels = true;
+
+  const g    = svg.append('g').attr('class', 'root');
+  const zoom = d3.zoom().scaleExtent([0.15, 5]).on('zoom', e => g.attr('transform', e.transform));
+  svg.call(zoom);
+
+  // Defs — arrowhead markers + glow filter
+  const defs = svg.append('defs');
+  // Create one arrowhead marker per edge category colour
+  Object.entries(EDGE_CAT).forEach(([id, def]) => {
+    if (id === 'peer') return; // peers hidden by default, no marker needed
+    defs.append('marker')
+      .attr('id', `arrow-${id}`).attr('viewBox','0 -4 8 8')
+      .attr('refX',24).attr('refY',0).attr('markerWidth',5).attr('markerHeight',5).attr('orient','auto')
+      .append('path').attr('d','M0,-4L8,0L0,4').attr('fill',def.color);
+  });
+  const gf = defs.append('filter').attr('id','glow').attr('x','-40%').attr('y','-40%').attr('width','180%').attr('height','180%');
+  gf.append('feGaussianBlur').attr('stdDeviation','2.5').attr('result','blur');
+  const fm = gf.append('feMerge');
+  fm.append('feMergeNode').attr('in','blur');
+  fm.append('feMergeNode').attr('in','SourceGraphic');
+
+  function markerForLink(l) {
+    const c = l.cat || 'default';
+    return c in EDGE_CAT ? `url(#arrow-${c})` : null;
+  }
+
+  // ── FORCE PARAMETERS — scaled for subject-only graphs (~20–80 nodes) ──
+  // Strong repulsion keeps nodes well-separated; high velocity decay
+  // settles the layout quickly without long oscillation.
+  const n = nodes.length;
+  const chargeStrength  = n > 60 ? -600 : n > 30 ? -900 : -1200;
+  const linkDistance    = n > 60 ?  180 : n > 30 ?  220 :  260;
+  const collisionRadius = n > 60 ?   55 : n > 30 ?   65 :   75;
+  const linkStrength    = 0.3;   // gentle — let repulsion dominate
+  const alphaDecay      = 0.03;  // settles faster than default 0.0228
+  const velocityDecay   = 0.55;  // high damping — stops oscillation
+
+  // Force simulation
+  simulation = d3.forceSimulation(nodes)
+    .force('link',      d3.forceLink(links).id(d => d.id)
+                          .distance(d => d.rel === 'OWNS' ? linkDistance * 0.6 : linkDistance)
+                          .strength(linkStrength))
+    .force('charge',    d3.forceManyBody().strength(chargeStrength).distanceMax(800))
+    .force('collision', d3.forceCollide(collisionRadius).strength(0.9))
+    .force('center',    d3.forceCenter(0, 0).strength(0.04))
+    .force('x',         d3.forceX(0).strength(0.03))
+    .force('y',         d3.forceY(0).strength(0.03))
+    .alphaDecay(alphaDecay)
+    .velocityDecay(velocityDecay);
+
+  // Determine hop class for each node/link
+  function nodeHopClass(d) {
+    if (!hopMap) return '';
+    if (hopMap.hop0.has(d.id)) return 'focus-node';
+    if (hopMap.hop1.has(d.id)) return 'hop1-node';
+    return '';
+  }
+
+  // Links
+  const linkSel = g.append('g').attr('class','links')
+    .selectAll('line').data(links).enter().append('line')
+    .attr('class', d => {
+      if (!hopMap) return 'link';
+      const s = typeof d.source === 'object' ? d.source.id : d.source;
+      const t = typeof d.target === 'object' ? d.target.id : d.target;
+      return (hopMap.hop0.has(s) || hopMap.hop0.has(t)) ? 'link focus-link' : 'link';
+    })
+    .attr('stroke', d => d.color)
+    .attr('stroke-dasharray', d => d.rel === 'SECTOR PEER' ? '4,4' : d.rel === 'PLATFORM PARTNER' ? '6,3' : null)
+    .attr('marker-end', markerForLink);
+
+  // Node sizing
+  const maxEC = Math.max(...nodes.map(n => n.eventCount));
+  const nSize = d => (d.type === 'product' || d.type === 'location') ? 12 : 14 + Math.min(d.eventCount * 3, 10);
+
+  // Nodes
+  const nodeSel = g.append('g').attr('class','nodes')
+    .selectAll('.node').data(nodes).enter().append('g')
+    .attr('class', d => `node ${nodeHopClass(d)}`)
+    .call(d3.drag()
+      .on('start', (e,d) => { if (!e.active) simulation.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+      .on('drag',  (e,d) => { d.fx = e.x; d.fy = e.y; })
+      .on('end',   (e,d) => { if (!e.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; }))
+    .on('mouseover', (e,d) => showTip(e, d, links))
+    .on('mousemove', e     => moveTip(e, container))
+    .on('mouseout',  ()    => hideTip())
+    .on('click',     (e,d) => {
+      e.stopPropagation();
+      hideTip();
+      // Set as active/focus entity — 2-hop view updates
+      selectEntity(d.id);
+    })
+    .on('dblclick',  (e,d) => {
+      // Double-click opens the event picker
+      e.stopPropagation();
+      hideTip();
+      openNodeEvents(d.id, d.type, e.clientX, e.clientY);
+    });
+
+  nodeSel.append('circle')
+    .attr('r', nSize)
+    .attr('fill',         d => nodeColor(d.type) + '18')
+    .attr('stroke',       d => nodeColor(d.type))
+    .attr('stroke-width', d => {
+      if (hopMap && hopMap.hop0.has(d.id)) return 3.5;
+      return d.type === 'product' ? 1.5 : 2;
+    })
+    .attr('filter', d => {
+      if (hopMap && hopMap.hop0.has(d.id)) return 'url(#glow)';
+      return d.eventCount >= maxEC * .6 ? 'url(#glow)' : null;
+    });
+
+  nodeSel.append('text').attr('dy','0.35em')
+    .style('font-size', d => d.type === 'product' ? '10px' : '14px')
+    .style('fill', d => nodeColor(d.type))
+    .text(d => d.type === 'product' ? '◆' : d.type === 'person' ? '▲' : '●');
+
+  // Name label — shown below node, truncated, always visible
+  nodeSel.append('text').attr('class','name-label').attr('dy', d => nSize(d) + 16)
+    .style('font-size','11px').style('font-weight','600').style('fill','var(--text-primary)')
+    .style('paint-order','stroke').style('stroke','var(--bg)').style('stroke-width','3px').style('stroke-linejoin','round')
+    .text(d => d.id.length > 22 ? d.id.slice(0,20) + '…' : d.id);
+
+  nodeSel.append('text').attr('class','type-label').attr('dy', d => nSize(d) + 28)
+    .style('paint-order','stroke').style('stroke','var(--bg)').style('stroke-width','3px').style('stroke-linejoin','round')
+    .text(d => d.type.toUpperCase());
+
+
+  // Tick
+  simulation.on('tick', () => {
+    linkSel
+      .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+      .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    nodeSel.attr('transform', d => `translate(${d.x},${d.y})`);
+  });
+
+  const W = container.clientWidth, H = container.clientHeight;
+  svg.call(zoom.transform, d3.zoomIdentity.translate(W/2, H/2).scale(0.85));
+  window._graphRefs = { zoom, svg, container, nodeSel };
+}
+
+// ── HOVER TOOLTIP ─────────────────────────────────────────────
+function showTip(e, d, links) {
+  const tip = document.getElementById('tooltip');
+  const col = nodeColor(d.type);
+  tip.style.setProperty('--tc', col);
+  tip.style.borderLeftColor = col;
+
+  let html = `<h3>${EE.he(d.id)}</h3><div class="row">Type: <span>${EE.he(d.type)}</span></div>`;
+
+  if (d.details) {
+    Object.entries(d.details).filter(([,v]) => v).forEach(([k,v]) => {
+      html += `<div class="row">${EE.he(k.replace(/_/g,' '))}: <span>${EE.he(String(v))}</span></div>`;
+    });
+  }
+
+  const rels = links.filter(l => (l.source.id||l.source) === d.id || (l.target.id||l.target) === d.id);
+  if (rels.length) {
+    html += `<div class="row" style="margin-top:6px;color:#0EA5E9">Relationships: <span>${rels.length}</span></div>`;
+    rels.slice(0, 4).forEach(r => {
+      const other = (r.source.id||r.source) === d.id ? (r.target.id||r.target) : (r.source.id||r.source);
+      html += `<div class="row" style="font-size:11px">↔ <span>${EE.he(other)}</span> <span style="color:var(--text-muted)">· ${EE.he(r.rel)}</span></div>`;
+    });
+    if (rels.length > 4) html += `<div class="row" style="font-size:10px;color:var(--text-muted)">…and ${rels.length-4} more</div>`;
+  }
+
+  const evtCount = (_eventsByEntity[d.id] || []).length;
+  if (evtCount > 0) {
+    html += `<div class="tip-hint">↙ Click to focus · double-click to view ${evtCount} event${evtCount !== 1 ? 's' : ''}</div>`;
+  }
+
+  tip.innerHTML = html;
+  tip.classList.add('on');
+  moveTip(e, document.getElementById('graph-canvas'));
+}
+
+function moveTip(e, c) {
+  const tip = document.getElementById('tooltip'), r = c.getBoundingClientRect();
+  const x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+  tip.style.left = Math.min(x, c.clientWidth  - 300) + 'px';
+  tip.style.top  = Math.min(y, c.clientHeight - 200) + 'px';
+}
+
+function hideTip() { document.getElementById('tooltip').classList.remove('on'); }
+
+// ── CONTROLS ─────────────────────────────────────────────────
+function resetZoom() {
+  if (!window._graphRefs) return;
+  const { zoom, svg, container } = window._graphRefs;
+  const W = container.clientWidth, H = container.clientHeight;
+  svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity.translate(W/2, H/2).scale(0.85));
+}
+
+function toggleLabels() {
+  if (!window._graphRefs) return;
+  showLabels = !showLabels;
+  d3.selectAll('.name-label,.type-label').style('display', showLabels ? null : 'none');
+  document.querySelector('[onclick="toggleLabels()"]')?.classList.toggle('active', showLabels);
+}
+
+function toggleSectorPeers() {
+  _graphConfig.showSectorPeers = !_graphConfig.showSectorPeers;
+  const btn = document.getElementById('toggle-peers');
+  btn.classList.toggle('active', _graphConfig.showSectorPeers);
+  buildAndRender(_rawEvents);
+}
+
+function updateGraphFilters() {
+  const minEvents = parseInt(document.getElementById('min-events-filter')?.value || 1);
+  _graphConfig.minNodeEvents = minEvents;
+  buildAndRender(_rawEvents);
+}
+</script>
+</body>
+</html>

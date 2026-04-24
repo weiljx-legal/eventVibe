@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine — Signal Heatmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+.matrix-grid{display:grid;grid-template-columns:90px repeat(3,1fr);gap:6px;margin-top:12px;}
+.matrix-col-hd{text-align:center;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);padding:4px;}
+.matrix-row-hd{display:flex;align-items:center;font-size:11px;font-weight:600;color:var(--text-muted);}
+.matrix-cell{border-radius:8px;padding:14px 8px;text-align:center;border:1px solid var(--border-light);transition:box-shadow .15s;}
+.matrix-cell:hover{box-shadow:var(--shadow-sm);}
+.matrix-cell-num{font-family:'Lato', Arial, sans-serif;font-size:22px;font-weight:800;line-height:1;}
+.matrix-cell-lbl{font-size:10px;color:var(--text-muted);margin-top:2px;}
+.timeline-wrap{display:flex;gap:4px;align-items:flex-end;overflow-x:auto;overflow-y:visible;padding-bottom:20px;min-height:100px;max-width:100%;}
+.tbar-wrap{display:flex;flex-direction:column;align-items:center;gap:4px;flex-shrink:0;}
+.tbar-stack{display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-end;}
+.tbar-label{font-size:8px;color:var(--text-muted);writing-mode:vertical-lr;transform:rotate(180deg);white-space:nowrap;font-family:'Lato', Arial, sans-serif;}
+.entity-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.entity-tile{border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;cursor:pointer;transition:all .15s;border:2px solid transparent;}
+.entity-tile:hover{filter:brightness(.95);}
+.entity-tile.selected{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-light);}
+.entity-tile-name{font-family:'Lato', Arial, sans-serif;font-weight:700;color:#fff;text-align:center;line-height:1.2;word-break:break-word;}
+.entity-tile-count{font-size:11px;color:rgba(255,255,255,.8);font-family:'Lato', Arial, sans-serif;margin-top:2px;}
+.detail-panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;margin-top:14px;}
+/* Prevent timeline panel from overflowing its grid column */
+.two-col>.panel{min-width:0;overflow:hidden;}
+.two-col>.panel .timeline-wrap{width:100%;}
+.detail-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
+.detail-entity{font-family:'Lato', Arial, sans-serif;font-size:18px;font-weight:800;color:var(--text-primary);}
+.detail-count{font-size:12px;color:var(--text-muted);margin-top:2px;}
+.detail-badges{display:flex;gap:6px;flex-wrap:wrap;}
+.ev-row{background:var(--surface-2);border:1px solid var(--border-light);border-radius:8px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;cursor:pointer;transition:border-color .15s,box-shadow .15s;}
+.ev-row:hover{border-color:var(--accent);box-shadow:var(--shadow-sm);}
+.ev-row-icon{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;}
+.ev-row-date{font-size:10px;color:var(--text-muted);font-family:'Lato', Arial, sans-serif;white-space:nowrap;margin-top:2px;}
+.ev-row-desc{flex:1;font-size:12px;color:var(--text-primary);line-height:1.5;}
+.ev-row-tags{display:flex;gap:4px;flex-wrap:wrap;flex-shrink:0;}
+.legend-wrap{display:flex;flex-wrap:wrap;gap:12px;}
+.legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-muted);}
+.legend-icon{font-size:13px;font-weight:700;}
+.filter-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;}
+.filter-divider{width:1px;height:16px;background:var(--border);flex-shrink:0;}
+</style>
+  <script>
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="4" height="4" rx=".5"/><rect x="10" y="3" width="4" height="4" rx=".5"/><rect x="17" y="3" width="4" height="4" rx=".5"/><rect x="3" y="10" width="4" height="4" rx=".5"/><rect x="10" y="10" width="4" height="4" rx=".5"/><rect x="17" y="10" width="4" height="4" rx=".5"/><rect x="3" y="17" width="4" height="4" rx=".5"/><rect x="10" y="17" width="4" height="4" rx=".5"/><rect x="17" y="17" width="4" height="4" rx=".5"/></svg></div>
+      <div class="page-title"><h1>Signal Heatmap</h1><div class="breadcrumb">Event Engine · Impact direction × magnitude analysis</div></div>
+      <div class="file-chip" id="file-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="fc-name" id="fc-name"></span></div>
+    </div>
+    <a class="header-action" href="analysis.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All views</a>
+  </header>
+  <div class="react-body"><div id="root"></div></div>
+</div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('heatmap');EE.initHeader();
+const raw=sessionStorage.getItem('ee_events');
+if(!raw){window.location.href='upload.html';}
+const MAG_ORDER={High:3,Medium:2,Low:1};
+const CELL_COLORS={'Positive-High':'rgba(5,150,105,VAR)','Positive-Medium':'rgba(52,211,153,VAR)','Positive-Low':'rgba(167,243,208,VAR)','Neutral-High':'rgba(107,114,128,VAR)','Neutral-Medium':'rgba(156,163,175,VAR)','Neutral-Low':'rgba(209,213,219,VAR)','Negative-High':'rgba(220,38,38,VAR)','Negative-Medium':'rgba(248,113,113,VAR)','Negative-Low':'rgba(252,165,165,VAR)'};
+function cellColor(dir,mag,opacity=1){const key=`${dir}-${mag}`;return(CELL_COLORS[key]||'rgba(180,189,208,VAR)').replace('VAR',opacity);}
+function entityBgColor(sc){if(sc>0.5)return cellColor('Positive','High');if(sc>0)return cellColor('Positive','Medium');if(sc<-0.5)return cellColor('Negative','High');if(sc<0)return cellColor('Negative','Medium');return cellColor('Neutral','Medium');}
+const SIGNAL_ICONS={'Completed':'●','Announced Transaction':'◆','Confirmed Interest':'◉','Formal Proposal':'▲','Exploratory':'○','Speculative':'◇','Inconclusive':'~'};
+function sigIcon(s){return SIGNAL_ICONS[s]||'·';}
+function avgScore(evts){return evts.reduce((s,e)=>{const w=e.mag==='High'?3:e.mag==='Medium'?2:1;return s+(e.dir==='Positive'?w:e.dir==='Negative'?-w:0);},0)/Math.max(evts.reduce((s,e)=>{const w=e.mag==='High'?3:e.mag==='Medium'?2:1;return s+w;},0),1);}
+function filterData(data,f){let d=[...data];if(f.dir!=='All')d=d.filter(e=>e.dir===f.dir);if(f.mag!=='All')d=d.filter(e=>e.mag===f.mag);if(f.status!=='All')d=d.filter(e=>e.status===f.status);if(f.q){const q=f.q.toLowerCase();d=d.filter(e=>e.subject.toLowerCase().includes(q)||e.desc.toLowerCase().includes(q));}return d;}
+function buildEntities(evts){const map={};evts.forEach(e=>{if(!map[e.subject])map[e.subject]=[];map[e.subject].push(e);});return Object.entries(map).map(([name,es])=>({name,events:es,count:es.length,score:avgScore(es),maxMag:Math.max(...es.map(e=>MAG_ORDER[e.mag]))})).sort((a,b)=>b.count-a.count||b.maxMag-a.maxMag);}
+window.EE_DATA=JSON.parse(raw).map((e,i)=>({_raw:e,id:e.event_id||('e'+i),subject:EE.getEntityName((e.subject_normalized||'').trim())||e.subject||'Unknown',date:(e.temporal||{}).date||e.date||'',desc:e.short_description||e.description||'',dir:e.impact_direction||'Neutral',mag:e.impact_magnitude||'Medium',status:e.status||'',entities:(e.entities||[]).map(en=>({name:en.name||'',role:en.role||'Related'}))}));
+</script>
+<script type="text/babel">
+const {useState,useMemo}=React;
+const fmtDate=(d)=>{if(!d)return'—';try{return new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}catch{return d;}};
+
+function StatsStrip({events}){
+  const pos=events.filter(e=>e.dir==='Positive').length,neg=events.filter(e=>e.dir==='Negative').length,high=events.filter(e=>e.mag==='High').length;
+  const entities=new Set(events.map(e=>e.subject)).size;
+  return(<div className="stats-strip">
+    <div className="sstat acc"><div className="sstat-num">{events.length}</div><div className="sstat-lbl">Total Events</div></div>
+    <div className="sstat"><div className="sstat-num">{entities}</div><div className="sstat-lbl">Entities</div></div>
+    <div className="sstat pos"><div className="sstat-num">{pos}</div><div className="sstat-lbl">Positive</div></div>
+    <div className="sstat neg"><div className="sstat-num">{neg}</div><div className="sstat-lbl">Negative</div></div>
+    <div className="sstat"><div className="sstat-num">{high}</div><div className="sstat-lbl">High Impact</div></div>
+  </div>);
+}
+function FilterBar({filters,setFilters,total,filtered}){
+  const pill=(label,key,value,cls)=>{const active=filters[key]===value;return(<button key={value} className={`filter-pill${active?(cls||' active'):''}`} onClick={()=>setFilters(f=>({...f,[key]:active?'All':value}))}>{label}</button>);};
+  return(<div style={{marginBottom:20}}>
+    <div className="filter-row">
+      <input className="search-input" type="text" placeholder="Search entities or events…" value={filters.q} onChange={e=>setFilters(f=>({...f,q:e.target.value}))}/>
+      <span className="event-count">{filtered} / {total} events</span>
+    </div>
+    <div className="filter-row">
+      <span className="filter-label">Direction</span>
+      {['Positive','Neutral','Negative'].map(v=>pill(v,'dir',v,v==='Positive'?' fp':v==='Negative'?' fn':''))}
+      <span className="filter-divider"/>
+      <span className="filter-label">Magnitude</span>
+      {['High','Medium','Low'].map(v=>pill(v,'mag',v))}
+    </div>
+  </div>);
+}
+function ImpactMatrix({events}){
+  const dirs=['Positive','Neutral','Negative'],mags=['High','Medium','Low'];
+  const counts={};let maxC=0;
+  dirs.forEach(d=>mags.forEach(m=>{const c=events.filter(e=>e.dir===d&&e.mag===m).length;counts[`${d}-${m}`]=c;if(c>maxC)maxC=c;}));
+  return(<div className="panel">
+    <div className="panel-title">Impact Matrix</div>
+    <div className="panel-sub">Distribution of events by direction and magnitude</div>
+    <div className="matrix-grid">
+      <div/>
+      {mags.map(m=><div key={m} className="matrix-col-hd">{m}</div>)}
+      {dirs.map(d=>(<React.Fragment key={d}>
+        <div className="matrix-row-hd">{d}</div>
+        {mags.map(m=>{const c=counts[`${d}-${m}`];const op=maxC>0?0.15+(c/maxC)*0.85:0.15;return(<div key={m} className="matrix-cell" style={{background:cellColor(d,m,op)}}>
+          <div className="matrix-cell-num" style={{color:'var(--text-primary)'}}>{c}</div>
+          <div className="matrix-cell-lbl">events</div>
+        </div>);})}
+      </React.Fragment>))}
+    </div>
+  </div>);
+}
+function Timeline({events}){
+  const byMonth={};events.forEach(e=>{const m=(e.date||'').slice(0,7);if(!m)return;if(!byMonth[m])byMonth[m]={pos:0,neg:0,neu:0};if(e.dir==='Positive')byMonth[m].pos++;else if(e.dir==='Negative')byMonth[m].neg++;else byMonth[m].neu++;});
+  const months=Object.keys(byMonth).sort();
+  const maxVal=Math.max(...months.map(m=>byMonth[m].pos+byMonth[m].neg+byMonth[m].neu),1);
+  return(<div className="panel">
+    <div className="panel-title">Signal Timeline</div>
+    <div className="panel-sub">Event volume by month, coloured by impact direction</div>
+    <div className="timeline-wrap">
+      {months.map(m=>{const d=byMonth[m];const total=d.pos+d.neg+d.neu;const h=(total/maxVal)*72;const pH=total?(d.pos/total)*h:0,nH=total?(d.neu/total)*h:0,ngH=total?(d.neg/total)*h:0;
+        return(<div className="tbar-wrap" key={m}>
+          <div className="tbar-stack">
+            {pH>0&&<div style={{width:18,height:pH,background:'#059669',borderRadius:'3px 3px 0 0'}}/>}
+            {nH>0&&<div style={{width:18,height:nH,background:'#94A3B8'}}/>}
+            {ngH>0&&<div style={{width:18,height:ngH,background:'#DC2626',borderRadius:'0 0 3px 3px'}}/>}
+          </div>
+          <span className="tbar-label">{m}</span>
+        </div>);
+      })}
+    </div>
+    <div style={{display:'flex',gap:14,marginTop:8}}>
+      {[['Positive','#059669'],['Neutral','#94A3B8'],['Negative','#DC2626']].map(([l,c])=>(<div className="legend-item" key={l}><div style={{width:10,height:10,borderRadius:2,background:c}}/><span>{l}</span></div>))}
+    </div>
+  </div>);
+}
+function EntityMap({entities,onSelect,selected}){
+  const top=entities.slice(0,28);
+  return(<div className="panel" style={{marginBottom:0}}>
+    <div className="panel-title">Entity Signal Map</div>
+    <div className="panel-sub">Top entities by event count — click to drill in</div>
+    <div className="entity-grid">
+      {top.map(ent=>{const isSel=selected===ent.name;const bg=entityBgColor(ent.score);const sz=Math.max(60,Math.min(114,42+ent.count*9));return(
+        <button key={ent.name} className={`entity-tile${isSel?' selected':''}`} style={{width:sz,minHeight:sz,background:bg}} onClick={()=>onSelect(isSel?null:ent.name)}>
+          <span className="entity-tile-name" style={{fontSize:Math.max(9,Math.min(12,14-ent.name.length*0.14))}}>{ent.name}</span>
+          <span className="entity-tile-count">{ent.count}</span>
+        </button>
+      );})}
+    </div>
+  </div>);
+}
+function EventDetail({entity,events}){
+  if(!entity)return null;
+  const evts=events.filter(e=>e.subject===entity).sort((a,b)=>b.date.localeCompare(a.date));
+  const pos=evts.filter(e=>e.dir==='Positive').length,neg=evts.filter(e=>e.dir==='Negative').length,neu=evts.filter(e=>e.dir==='Neutral').length;
+  return(<div className="detail-panel">
+    <div className="detail-hd">
+      <div><div className="detail-entity">{entity}</div><div className="detail-count">{evts.length} signal{evts.length!==1?'s':''} detected</div></div>
+      <div className="detail-badges">
+        {pos>0&&<span className="badge badge-pos">{pos} Positive</span>}
+        {neu>0&&<span className="badge badge-neu">{neu} Neutral</span>}
+        {neg>0&&<span className="badge badge-neg">{neg} Negative</span>}
+      </div>
+    </div>
+    <div style={{display:'flex',flexDirection:'column',gap:8}}>
+      {evts.map((ev,i)=>{const bg=cellColor(ev.dir,ev.mag,0.12),fg=cellColor(ev.dir,ev.mag,1);return(
+        <div key={ev.id||i} className="ev-row" onClick={()=>window.EE.openDrawer(EE.adapt(ev._raw||ev,i))}>
+          <div className="ev-row-icon" style={{background:bg,color:fg}}>{sigIcon(ev.status)}</div>
+          <span className="ev-row-date">{fmtDate(ev.date)}</span>
+          <div className="ev-row-desc">{ev.desc}</div>
+          <div className="ev-row-tags">
+            <span className={`badge badge-${ev.dir==='Positive'?'pos':ev.dir==='Negative'?'neg':'neu'}`}>{ev.dir}</span>
+            <span className={`badge badge-${ev.mag==='High'?'high':ev.mag==='Low'?'low':'medium'}`}>{ev.mag}</span>
+          </div>
+        </div>
+      );})}
+    </div>
+  </div>);
+}
+function Heatmap(){
+  const [filters,setFilters]=useState({dir:'All',mag:'All',status:'All',q:''});
+  const [selected,setSelected]=useState(null);
+  const DATA=window.EE_DATA||[];
+  const filtered=useMemo(()=>filterData(DATA,filters),[filters]);
+  const entities=useMemo(()=>buildEntities(filtered),[filtered]);
+  return(<div>
+    <StatsStrip events={filtered}/>
+    <FilterBar filters={filters} setFilters={setFilters} total={DATA.length} filtered={filtered.length}/>
+    <div className="two-col"><ImpactMatrix events={filtered}/><Timeline events={filtered}/></div>
+    <div className="section-hd" style={{marginTop:4}}>Entities</div>
+    <EntityMap entities={entities} onSelect={setSelected} selected={selected}/>
+    <EventDetail entity={selected} events={filtered}/>
+  </div>);
+}
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Heatmap));
+</script>
+</body>
+</html>

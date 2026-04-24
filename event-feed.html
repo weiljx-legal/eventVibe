@@ -1,0 +1,247 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine - Event Feed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<style>
+.feed-layout{display:flex;gap:var(--lnds-space-6);align-items:flex-start;}
+.feed-sidebar{width:180px;flex-shrink:0;}
+.feed-main{flex:1;min-width:0;}
+.facet-group{margin-bottom:16px;}
+.facet-title{font:var(--lnds-type-detail-xs);text-transform:uppercase;letter-spacing:.07em;color:var(--lnds-text-secondary);margin-bottom:6px;}
+.facet-btn{display:block;width:100%;text-align:left;padding:var(--lnds-space-2) var(--lnds-space-3);border-radius:var(--lnds-corner-2);font-size:0.75rem;border:1px solid var(--lnds-border-default);background:var(--lnds-bg-surface-default);color:var(--lnds-text-secondary);margin-bottom:var(--lnds-space-1);cursor:pointer;transition:all .12s;}
+.facet-btn:hover{border-color:var(--lnds-interactive-primary);color:var(--lnds-interactive-primary);}
+.facet-btn.on{background:var(--lnds-feedback-info-sub);border-color:var(--lnds-interactive-primary);color:var(--lnds-interactive-primary);font-weight:700;}
+.facet-btn.on-pos{background:var(--lnds-feedback-success-sub);border-color:var(--lnds-feedback-success);color:var(--lnds-feedback-success);font-weight:700;}
+.facet-btn.on-neg{background:var(--lnds-feedback-critical-sub);border-color:var(--lnds-feedback-critical);color:var(--lnds-feedback-critical);font-weight:700;}
+.feed-search-row{display:flex;gap:var(--lnds-space-3);align-items:center;margin-bottom:16px;}
+.feed-search-row input{flex:1;padding:var(--lnds-space-2) var(--lnds-space-4);border:1px solid var(--lnds-border-default);border-radius:var(--lnds-corner-2);font-size:0.75rem;font-family:inherit;color:var(--lnds-text-primary);background:var(--lnds-bg-surface-default);outline:none;}
+.feed-search-row input:focus{border-color:var(--lnds-interactive-primary);}
+.ev-card{display:block;width:100%;text-align:left;background:var(--lnds-bg-surface-default);border:1px solid var(--lnds-border-default);border-radius:var(--lnds-corner-4);padding:var(--lnds-space-5);margin-bottom:var(--lnds-space-3);cursor:pointer;transition:box-shadow .15s,border-color .15s;}
+.ev-card:hover{box-shadow:var(--lnds-elevation-2);border-color:var(--lnds-interactive-primary);}
+.ev-card:focus-visible,.facet-btn:focus-visible,.feed-search-row input:focus-visible,.smart-toggle input:focus-visible{outline:2px solid var(--lnds-interactive-primary);outline-offset:2px;}
+.ev-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--lnds-space-3);margin-bottom:6px;}
+.ev-subject{;font-size:0.8125rem;font-weight:700;color:var(--lnds-text-primary);}
+.ev-date{font-size:0.625rem;color:var(--lnds-text-secondary);flex-shrink:0;}
+.ev-desc{font-size:0.75rem;color:var(--lnds-text-secondary);line-height:1.5;margin-bottom:var(--lnds-space-3);}
+.ev-badges{display:flex;gap:var(--lnds-space-2);flex-wrap:wrap;align-items:center;}
+.ev-badge{font:var(--lnds-type-detail-xs);padding:2px 7px;border-radius:var(--lnds-corner-1);}
+.cluster-card{background:var(--lnds-bg-surface-default);border:1px solid var(--lnds-border-default);border-left:3px solid var(--lnds-feedback-warning);border-radius:var(--lnds-corner-4);padding:var(--lnds-space-4) var(--lnds-space-5);margin-bottom:var(--lnds-space-3);}
+.cluster-hd{display:flex;align-items:center;gap:var(--lnds-space-3);margin-bottom:10px;}
+.cluster-tag{font:var(--lnds-type-detail-xs);color:var(--lnds-feedback-warning);text-transform:uppercase;letter-spacing:.05em;}
+.cluster-sub{font-size:0.75rem;color:var(--lnds-text-secondary);}
+.smart-toggle{display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--lnds-text-secondary);cursor:pointer;padding-top:10px;border-top:1px solid var(--lnds-border-default);}
+.smart-toggle input{accent-color:var(--lnds-interactive-primary);}
+</style>
+  <script>
+    // Pre-apply nav collapsed state before first paint to prevent width flash
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></div>
+      <div class="page-title"><h1>Event Feed</h1><div class="breadcrumb">Event Engine &middot; Filterable chronological feed</div></div>
+      <div class="file-chip" id="file-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="fc-name" id="fc-name"></span></div>
+    </div>
+    <a class="header-action" href="analysis.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All views</a>
+  </header>
+  <div class="react-body"><div id="root"></div></div>
+</div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('event-feed');EE.initHeader();
+const raw=sessionStorage.getItem('ee_events');
+if(!raw){window.location.href='upload.html';}
+const TYPE_LABELS={"type:001-001":"Earnings Update","type:001-002":"Guidance Update","type:001-003":"Revenue Growth Update","type:001-006":"Profitability Update","type:001-011":"Equity Financing Raised","type:001-012":"Debt Issuance","type:001-015":"Credit Rating Update","type:001-016":"Cost Savings","type:001-017":"Workforce Restructuring","type:001-021":"Analyst Updates","type:002-001":"Strategic Repositioning","type:002-004":"Market Entry","type:002-005":"Market Exit","type:002-008":"Geographic Expansion","type:002-022":"Divestiture","type:002-023":"Strategic Partnership","type:002-025":"M&A Intent","type:002-028":"Ownership Change","type:002-029":"Leadership Change","type:002-030":"Roadmap Commitment"};
+const EVENTS=(EE.getEvents()||[]).map((e,i)=>({
+  ...e,
+  id:e.id||('e'+i),
+  type:(e.type||'').replace('urn:events-type:','type:'),
+  status:e.signal_status||e.status||''
+}));
+const root=document.getElementById('root');
+const state={filters:{dir:[],mag:[],status:[],type:[]},groupMode:true,search:''};
+
+function chip(label,col){
+  return '<span class="ev-badge" style="background:'+col+'18;color:'+col+'">'+EE.he(label)+'</span>';
+}
+
+function dirColor(dir){
+  return dir==='Positive' ? '#059669' : dir==='Negative' ? '#DC2626' : '#64748B';
+}
+
+function magColor(mag){
+  return mag==='High' ? 'var(--lnds-feedback-warning)' : mag==='Medium' ? '#0284C7' : '#64748B';
+}
+
+function toggleFilter(key,val){
+  const current=state.filters[key];
+  state.filters[key]=current.includes(val)?current.filter(v=>v!==val):current.concat(val);
+  renderFeed();
+}
+
+function typeLabel(type){
+  return TYPE_LABELS[type]||type;
+}
+
+function allTypes(events){
+  const counts={};
+  events.forEach(e=>{
+    const label=typeLabel(e.type);
+    if(!label)return;
+    counts[label]=(counts[label]||0)+1;
+  });
+  return Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,10).map(entry=>entry[0]);
+}
+
+function filteredEvents(){
+  const search=state.search.trim().toLowerCase();
+  return EVENTS.filter(e=>{
+    if(state.filters.dir.length && !state.filters.dir.includes(e.dir)) return false;
+    if(state.filters.mag.length && !state.filters.mag.includes(e.mag)) return false;
+    if(state.filters.status.length && !state.filters.status.includes(e.status)) return false;
+    if(state.filters.type.length && !state.filters.type.includes(typeLabel(e.type))) return false;
+    if(search){
+      const haystack=[e.desc,e.subject].join(' ').toLowerCase();
+      if(!haystack.includes(search)) return false;
+    }
+    return true;
+  }).sort((a,b)=>new Date(b.date)-new Date(a.date));
+}
+
+function groupedEvents(events){
+  if(!state.groupMode) return events.map(e=>({type:'single',events:[e]}));
+  const used=new Set();
+  const groups=[];
+  for(let i=0;i<events.length;i++){
+    const event=events[i];
+    if(used.has(event.id)) continue;
+    const analysts=event.entities.filter(en=>en.role==='Analyst').map(en=>en.name);
+    if(analysts.length){
+      const analyst=analysts[0];
+      const siblings=events.filter(candidate=>
+        !used.has(candidate.id) &&
+        candidate.id!==event.id &&
+        candidate.entities.some(en=>en.role==='Analyst'&&en.name===analyst) &&
+        Math.abs(new Date(candidate.date)-new Date(event.date))<7*86400000
+      );
+      if(siblings.length){
+        const all=[event].concat(siblings);
+        all.forEach(item=>used.add(item.id));
+        groups.push({type:'analyst-cluster',analyst,events:all});
+        continue;
+      }
+    }
+    used.add(event.id);
+    groups.push({type:'single',events:[event]});
+  }
+  return groups;
+}
+
+function eventCardMarkup(event){
+  let html='<button type="button" class="ev-card" data-event-id="'+EE.he(event.id)+'" aria-label="Open details for '+EE.he(event.subject)+'">';
+  html+='<div class="ev-card-top">';
+  html+='<span class="ev-subject">'+EE.he(event.subject)+'</span>';
+  html+='<span class="ev-date">'+EE.he(EE.fmtDate(event.date))+'</span>';
+  html+='</div>';
+  html+='<div class="ev-desc">'+EE.he(event.desc||'No description available.')+'</div>';
+  html+='<div class="ev-badges">';
+  html+=chip(event.dir,dirColor(event.dir));
+  html+=chip(event.mag,magColor(event.mag));
+  if(event.status) html+=chip(event.status,'#5B50F5');
+  if(event.type) html+=chip(typeLabel(event.type),'#8892A4');
+  html+='</div></button>';
+  return html;
+}
+
+function facetButtonMarkup(key,val,label,colorClass){
+  const active=state.filters[key].includes(val);
+  return '<button type="button" class="facet-btn'+(active?(colorClass||' on'):'')+'" data-filter-key="'+key+'" data-filter-value="'+EE.he(val)+'">'+EE.he(label)+'</button>';
+}
+
+function renderFeed(){
+  const filtered=filteredEvents();
+  const groups=groupedEvents(filtered);
+  const types=allTypes(EVENTS);
+  let html='<div class="feed-layout">';
+  html+='<div class="feed-sidebar">';
+  html+='<div class="facet-group"><div class="facet-title">Direction</div>';
+  html+=facetButtonMarkup('dir','Positive','Positive',' on-pos');
+  html+=facetButtonMarkup('dir','Negative','Negative',' on-neg');
+  html+=facetButtonMarkup('dir','Neutral','Neutral','');
+  html+='</div>';
+  html+='<div class="facet-group"><div class="facet-title">Magnitude</div>';
+  html+=facetButtonMarkup('mag','High','High','');
+  html+=facetButtonMarkup('mag','Medium','Medium','');
+  html+=facetButtonMarkup('mag','Low','Low','');
+  html+='</div>';
+  html+='<div class="facet-group"><div class="facet-title">Signal Status</div>';
+  ['Completed','Announced Transaction','Confirmed Interest','Formal Proposal','Exploratory','Speculative'].forEach(v=>{ html+=facetButtonMarkup('status',v,v,''); });
+  html+='</div>';
+  if(types.length){
+    html+='<div class="facet-group"><div class="facet-title">Event Type</div>';
+    types.forEach(v=>{ html+=facetButtonMarkup('type',v,v,''); });
+    html+='</div>';
+  }
+  html+='<label class="smart-toggle"><input type="checkbox" id="group-mode-toggle" '+(state.groupMode?'checked':'')+'/>Smart grouping</label>';
+  html+='</div>';
+  html+='<div class="feed-main">';
+  html+='<div class="feed-search-row">';
+  html+='<input id="feed-search" value="'+EE.he(state.search)+'" placeholder="Search events or companies..." aria-label="Search events or companies"/>';
+  html+='<span class="event-count">'+filtered.length+' events</span>';
+  html+='</div>';
+  if(groups.length){
+    groups.forEach(group=>{
+      if(group.type==='analyst-cluster'){
+        html+='<div class="cluster-card">';
+        html+='<div class="cluster-hd"><span class="cluster-tag">Analyst Cluster</span><span class="cluster-sub">'+EE.he(group.analyst)+' &middot; '+group.events.length+' companies &middot; within 7 days</span></div>';
+        group.events.forEach(event=>{ html+=eventCardMarkup(event); });
+        html+='</div>';
+      } else {
+        html+=eventCardMarkup(group.events[0]);
+      }
+    });
+  } else {
+    html+='<p style="color:var(--lnds-text-secondary);font-size:13px;padding:40px 0;text-align:center">No events match the current filters.</p>';
+  }
+  html+='</div></div>';
+  root.innerHTML=html;
+
+  root.querySelectorAll('[data-filter-key]').forEach(button=>{
+    button.addEventListener('click',()=>toggleFilter(button.getAttribute('data-filter-key'),button.getAttribute('data-filter-value')));
+  });
+  root.querySelectorAll('[data-event-id]').forEach(button=>{
+    button.addEventListener('click',()=>{
+      const event=EVENTS.find(item=>item.id===button.getAttribute('data-event-id'));
+      if(event) EE.openDrawer(event);
+    });
+  });
+  const searchInput=document.getElementById('feed-search');
+  searchInput.addEventListener('input',event=>{
+    state.search=event.target.value;
+    renderFeed();
+  });
+  const toggle=document.getElementById('group-mode-toggle');
+  toggle.addEventListener('change',event=>{
+    state.groupMode=event.target.checked;
+    renderFeed();
+  });
+}
+
+renderFeed();
+</script>
+</body>
+</html>

@@ -1,0 +1,270 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine - Upload</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<style>
+.page-body{display:flex;align-items:center;justify-content:center;}
+.upload-card{width:100%;max-width:500px;display:flex;flex-direction:column;gap:var(--lnds-space-6);}
+.hero{text-align:center;margin-bottom:4px;}
+.hero h1{;font-size:var(--lnds-type-heading-02);font-weight:700;letter-spacing:-.03em;line-height:1.2;margin-bottom:var(--lnds-space-3);}
+.hero p{font-size:0.8125rem;color:var(--lnds-text-secondary);line-height:1.7;}
+.upload-box{border:2px dashed var(--lnds-border-default);border-radius:var(--lnds-corner-4);padding:var(--lnds-space-11) var(--lnds-space-9);text-align:center;cursor:pointer;transition:all .2s;background:var(--lnds-bg-surface-default);display:block;}
+.upload-box:hover,.upload-box.drag-over{border-color:var(--lnds-interactive-primary);background:var(--lnds-feedback-info-sub);}
+.upload-icon{width:48px;height:48px;margin:0 auto 16px;color:var(--lnds-text-disabled);}
+.upload-title{;font:var(--lnds-type-heading-04);margin-bottom:var(--lnds-space-3);}
+.upload-sub{font-size:0.75rem;color:var(--lnds-text-secondary);line-height:1.7;}
+.upload-sub em{color:var(--lnds-interactive-primary);font-style:normal;font-weight:700;}
+#file-input{display:none;}
+.err{background:var(--lnds-feedback-critical-sub);border:1px solid var(--lnds-feedback-critical);color:var(--lnds-feedback-critical);padding:var(--lnds-space-3) var(--lnds-space-5);border-radius:var(--lnds-corner-3);font-size:0.75rem;display:none;}
+.err.on{display:block;}
+.hint{background:var(--lnds-bg-surface-default);border:1px solid var(--lnds-border-default);border-radius:var(--lnds-corner-4);padding:var(--lnds-space-5) var(--lnds-space-6);}
+.hint-title{;font:var(--lnds-type-detail-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--lnds-text-secondary);margin-bottom:var(--lnds-space-3);}
+.hint code{;font-size:0.75rem;line-height:2.2;color:var(--lnds-text-secondary);display:block;}
+.hint .k{color:var(--lnds-interactive-primary);font-weight:700;} .hint .v{color:var(--lnds-feedback-warning);} .hint .r{color:var(--lnds-feedback-critical);}
+#loading{display:none;position:fixed;inset:0;background:rgba(244,246,251,.9);backdrop-filter:blur(4px);z-index:300;flex-direction:column;align-items:center;justify-content:center;gap:var(--lnds-space-5);}
+#loading.on{display:flex;}
+.spin{width:32px;height:32px;border:3px solid var(--lnds-border-default);border-top-color:var(--lnds-interactive-primary);border-radius:50%;animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.loading-text{;font:var(--lnds-type-detail-lg);}
+
+/* Phase 5: focus-visible for upload dropzone */
+.upload-box:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:2px;border-color:var(--lnds-border-focus);}
+</style>
+  <script>
+    // Pre-apply nav collapsed state before first paint to prevent width flash
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+      <div class="page-title"><h1>Upload</h1><div class="breadcrumb">Event Engine &middot; Load your events JSON</div></div>
+    </div>
+  </header>
+  <div class="page-body">
+    <div class="upload-card">
+      <div class="hero">
+        <h1>Upload your events</h1>
+        <p>Load a JSON file of structured events to explore timelines, entity maps, and signal analysis.</p>
+      </div>
+      <label class="upload-box" for="file-input" id="upload-box">
+        <svg class="upload-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="6" y="6" width="36" height="36" rx="6" stroke-dasharray="4 3"/>
+          <path d="M24 30V18M24 18l-6 6M24 18l6 6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+        </svg>
+        <div class="upload-title">Drop your events file here</div>
+        <div class="upload-sub">or <em>click to browse</em> - accepts <em>.csv</em> rows or <em>.json</em> flat/article-nested arrays</div>
+        <input type="file" id="file-input" accept=".json,.csv">
+      </label>
+      <div class="err" id="err"></div>
+      <div class="hint">
+        <div class="hint-title">Supported formats</div>
+        <code>
+          <strong>CSV (one event per row)</strong><br/>
+          <span class="k">event_id</span>, <span class="k">subject</span>, <span class="k">short_description</span>, <span class="k">impact_direction</span>, <span class="k">impact_magnitude</span>, <span class="k">temporal</span> (JSON), <span class="k">entities</span> (JSON), <span class="k">event_type</span>, <span class="k">signal_status</span>, ...<br/>
+          <br/>
+          <strong>JSON – flat event array</strong><br/>
+          <span class="v">[</span> { <span class="k">subject</span>, <span class="k">short_description</span>, ... }, ... <span class="v">]</span><br/>
+          <br/>
+          <strong>JSON – article-nested events</strong><br/>
+          <span class="v">[</span> { <span class="k">article_id</span>, <span class="k">events</span>: [ event, ... ], ... }, ... <span class="v">]</span><br/>
+          <br/>
+          <strong>Required fields per event:</strong><br/>
+          <span class="r">*</span> <span class="k">subject</span>            <span class="v">string</span>        - company / entity name<br>
+          <span class="r">*</span> <span class="k">short_description</span>  <span class="v">string</span>        - brief event label<br>
+          <span class="r">*</span> <span class="k">impact_direction</span>   <span class="v">"Positive"|"Negative"|"Neutral"</span><br>
+          <span class="r">*</span> <span class="k">impact_magnitude</span>   <span class="v">"High"|"Medium"|"Low"</span><br>
+              <span class="k">temporal.date</span>     <span class="v">"YYYY-MM-DD"</span>  - event date
+        </code>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="loading"><div class="spin"></div><div class="loading-text">Processing events...</div></div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('upload');
+const box=document.getElementById('upload-box');
+box.addEventListener('dragover',e=>{e.preventDefault();box.classList.add('drag-over');});
+box.addEventListener('dragleave',()=>box.classList.remove('drag-over'));
+box.addEventListener('drop',e=>{e.preventDefault();box.classList.remove('drag-over');if(e.dataTransfer.files[0])go(e.dataTransfer.files[0]);});
+document.getElementById('file-input').addEventListener('change',function(){if(this.files[0])go(this.files[0]);});
+
+// ── CSV parser (RFC 4180, handles embedded quotes & newlines) ──────────────
+function parseCSV(text){
+  const rows=[];
+  let col='',row=[],inQ=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i],nx=text[i+1];
+    if(inQ){
+      if(ch==='"'&&nx==='"'){col+='"';i++;}
+      else if(ch==='"'){inQ=false;}
+      else{col+=ch;}
+    } else {
+      if(ch==='"'){inQ=true;}
+      else if(ch===','){row.push(col);col='';}
+      else if(ch==='\r'&&nx==='\n'){row.push(col);col='';rows.push(row);row=[];i++;}
+      else if(ch==='\n'||ch==='\r'){row.push(col);col='';rows.push(row);row=[];}
+      else{col+=ch;}
+    }
+  }
+  if(col||row.length)row.push(col);
+  if(row.length>1||(row.length===1&&row[0]!==''))rows.push(row);
+  if(rows.length<2)throw new Error('CSV must have a header row and at least one data row.');
+  const headers=rows[0].map(h=>h.trim());
+  return rows.slice(1).filter(r=>r.some(c=>c.trim()!=='')).map(r=>{
+    const obj={};
+    headers.forEach((h,i)=>{obj[h]=r[i]!==undefined?r[i]:'';});
+    return obj;
+  });
+}
+
+// ── Convert a CSV row to the internal event object shape ───────────────────
+function csvRowToEvent(row){
+  // Parse JSON-encoded sub-fields safely
+  function tryJSON(v){
+    if(!v||!v.trim())return null;
+    try{return JSON.parse(v);}catch{return null;}
+  }
+  const temporal=tryJSON(row.temporal)||{};
+  const entities=tryJSON(row.entities)||[];
+  return{
+    event_id:row.event_id||'',
+    article_id:row.article_id||'',
+    subject:row.subject||'',
+    subject_normalized:row.subject_normalized||'',
+    short_description:row.short_description||'',
+    description:row.description||row.short_description||'',
+    impact_direction:row.impact_direction||'Neutral',
+    impact_magnitude:row.impact_magnitude||'Medium',
+    event_type:row.event_type||row.event_type_pguid||'',
+    event_category:row.event_category||'',
+    signal_status:row.signal_status||'',
+    status:row.event_status||'',
+    publication_date:row.publication_date||'',
+    temporal:temporal,
+    entities:entities,
+    // pass remaining scalar fields through for completeness
+    target:row.target||'',
+    validation_passed:row.validation_passed||'',
+  };
+}
+
+function flattenEvents(data) {
+  const events = [];
+  let articleCount = 0;
+
+  if (!Array.isArray(data) || !data.length) {
+    throw new Error('JSON must be an array.');
+  }
+
+  const firstItem = data[0];
+  const isArticleFormat = firstItem.article_id && Array.isArray(firstItem.events);
+
+  if (isArticleFormat) {
+    data.forEach(article => {
+      articleCount++;
+      if (article.events && Array.isArray(article.events)) {
+        article.events.forEach(event => {
+          event._article_id = article.article_id;
+          events.push(event);
+        });
+      }
+    });
+  } else {
+    events.push(...data);
+  }
+
+  return { events, articleCount, isArticleFormat };
+}
+
+function eventDedupKey(ev, index) {
+  const eventId = (ev.event_id || '').trim().toLowerCase();
+  if (eventId) return 'id|' + eventId;
+
+  const subject = (ev.subject || '').trim().toLowerCase();
+  const date = ((ev.temporal || {}).date || ev.date || ev.publication_date || '').trim().toLowerCase();
+  const type = (ev.event_type || ev.event_type_name || '').trim().toLowerCase();
+  const articleId = (ev._article_id || '').trim().toLowerCase();
+  const shortDesc = (ev.short_description || '').trim().toLowerCase();
+  const fullDesc = (ev.description || '').trim().toLowerCase();
+  const signal = (ev.signal_status || ev.status || '').trim().toLowerCase();
+  const key = [subject, date, type, articleId, shortDesc, fullDesc, signal].join('|');
+
+  return key === '||||||' ? 'fallback|' + index : 'composite|' + key;
+}
+
+function go(file){
+  document.getElementById('err').classList.remove('on');
+  const isCSV=file.name.endsWith('.csv');
+  const isJSON=file.name.endsWith('.json');
+  if(!isCSV&&!isJSON){showErr('Please select a .csv or .json file.');return;}
+  const r=new FileReader();
+  r.onload=e=>{
+    try{
+      let events,articleCount=0,isArticleFormat=false;
+
+      if(isCSV){
+        const rows=parseCSV(e.target.result);
+        events=rows.map(csvRowToEvent);
+        isArticleFormat=false;
+      } else {
+        const d=JSON.parse(e.target.result);
+        const flat=flattenEvents(d);
+        events=flat.events;articleCount=flat.articleCount;isArticleFormat=flat.isArticleFormat;
+      }
+
+      if(!events.length)throw new Error('No events found in the file.');
+
+      const seen=new Set();
+      const deduped=events.filter((ev,index)=>{
+        const key=eventDedupKey(ev,index);
+        if(seen.has(key))return false;
+        seen.add(key);
+        return true;
+      });
+
+      // Build canonical name map: normalized key -> longest subject string seen
+      // This collapses variants like "Oracle", "Oracle Corp.", "Oracle Corporation"
+      // into a single display name per normalized key.
+      const entityMap={};
+      deduped.forEach(ev=>{
+        const norm=(ev.subject_normalized||'').trim();
+        const subj=(ev.subject||'').trim();
+        if(!norm||!subj)return;
+        if(!entityMap[norm]||subj.length>entityMap[norm].length){
+          entityMap[norm]=subj;
+        }
+      });
+
+      document.getElementById('loading').classList.add('on');
+      sessionStorage.setItem('ee_events',JSON.stringify(deduped));
+      sessionStorage.setItem('ee_entity_map',JSON.stringify(entityMap));
+      sessionStorage.setItem('ee_filename',file.name);
+      sessionStorage.setItem('ee_raw_count',events.length);
+      sessionStorage.setItem('ee_dup_count',events.length-deduped.length);
+      sessionStorage.setItem('ee_format',isCSV?'csv':isArticleFormat?'article':'flat');
+      sessionStorage.setItem('ee_article_count',articleCount);
+
+      setTimeout(()=>{window.location.href='analysis.html';},250);
+    }catch(ex){showErr('Could not parse file: '+ex.message);}
+  };
+  r.readAsText(file);
+}
+function showErr(m){const e=document.getElementById('err');e.textContent=m;e.classList.add('on');}
+</script>
+</body>
+</html>

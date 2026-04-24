@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine — Polarity Scorecard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+.sc-table{width:100%;border-collapse:collapse;}
+.sc-th{padding:var(--lnds-space-3) var(--lnds-space-4);font:var(--lnds-type-detail-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--lnds-text-secondary);text-align:center;border-bottom:2px solid var(--lnds-border-default);cursor:pointer;user-select:none;white-space:nowrap;}
+.sc-th.left{text-align:left;}
+.sc-th.active{color:var(--lnds-interactive-primary);}
+.sc-tr{border-bottom:1px solid var(--lnds-border-subdued);cursor:pointer;transition:background .1s;}
+.sc-tr:hover{background:var(--lnds-bg-surface-muted);}
+.sc-td{padding:var(--lnds-space-3) var(--lnds-space-4);font-size:0.75rem;color:var(--lnds-text-primary);text-align:center;}
+.sc-td.left{text-align:left;font-weight:700;}
+.sc-td.mono{;}
+.score-bar-wrap{display:flex;align-items:center;gap:var(--lnds-space-3);width:120px;margin:0 auto;}
+.score-bar-bg{flex:1;height:5px;background:var(--lnds-border-default);border-radius:var(--lnds-corner-1);overflow:hidden;}
+.score-bar-fill{height:100%;border-radius:var(--lnds-corner-1);transition:width .3s;}
+.expand-ev{padding:var(--lnds-space-2) 0;border-bottom:1px solid var(--lnds-border-subdued);display:flex;gap:10px;align-items:flex-start;cursor:pointer;transition:background .1s;}
+.expand-ev:hover{background:var(--lnds-bg-surface-muted);}
+.expand-ev:last-child{border-bottom:none;}
+.expand-date{font-size:0.625rem;color:var(--lnds-text-secondary);white-space:nowrap;margin-top:var(--lnds-space-1);min-width:80px;}
+.expand-desc{flex:1;font-size:0.75rem;color:var(--lnds-text-primary);line-height:1.45;}
+.win-btn{padding:var(--lnds-space-2) var(--lnds-space-4);border-radius:var(--lnds-corner-2);font-size:0.75rem;cursor:pointer;font-family:inherit;border:1px solid var(--lnds-border-default);background:var(--lnds-bg-surface-default);color:var(--lnds-text-secondary);transition:all .15s;}
+.win-btn.active{background:var(--lnds-feedback-info-sub);border-color:var(--lnds-interactive-primary);color:var(--lnds-interactive-primary);font-weight:700;}
+
+/* Phase 5: focus-visible for table rows and expanded events */
+.sc-tr:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:-2px;}
+.expand-ev:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:-2px;}
+.win-btn:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:2px;}
+</style>
+  <script>
+    // Pre-apply nav collapsed state before first paint to prevent width flash
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+      <div class="page-title"><h1>Polarity Scorecard</h1><div class="breadcrumb">Event Engine · Weighted net sentiment per entity</div></div>
+      <div class="file-chip" id="file-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="fc-name" id="fc-name"></span></div>
+    </div>
+    <a class="header-action" href="analysis.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All views</a>
+  </header>
+  <div class="react-body"><div id="root"></div></div>
+</div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('polarity-scorecard');EE.initHeader();
+const raw=sessionStorage.getItem('ee_events');
+if(!raw){window.location.href='upload.html';}
+window.EE_EVENTS=JSON.parse(raw).map((e,i)=>({
+  _raw:e,id:e.event_id||('e'+i),subject:EE.getEntityName((e.subject_normalized||'').trim())||e.subject||'Unknown',
+  date:(e.temporal||{}).date||e.date||'',
+  desc:e.short_description||e.description||'',
+  dir:e.impact_direction||'Neutral',mag:e.impact_magnitude||'Medium',status:e.status||'',
+  entities:(e.entities||[]).map(en=>({name:en.name||'',role:en.role||'Related'})),
+}));
+</script>
+<script type="text/babel">
+const {useState,useMemo}=React;
+const score=(evts)=>evts.reduce((s,e)=>{const w=e.mag==='High'?3:e.mag==='Medium'?2:1;return s+(e.dir==='Positive'?w:e.dir==='Negative'?-w:0);},0);
+const fmtDate=(d)=>{if(!d)return'—';try{return new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}catch{return d;}};
+
+function ScoreBar({val,maxAbs}){
+  const pct=maxAbs?Math.abs(val)/maxAbs*100:0;
+  const col=val>0?'#059669':val<0?'#DC2626':'#94A3B8';
+  return(<div className="score-bar-wrap">
+    <div className="score-bar-bg"><div className="score-bar-fill" style={{width:pct+'%',background:col}}/></div>
+    <span style={{fontSize:'0.75rem',fontWeight:700,fontFamily:'Lato, Arial, sans-serif',color:col,width:32,textAlign:'right'}}>{val>0?'+':''}{val}</span>
+  </div>);
+}
+
+function PolarityScorecard({events}){
+  const [sortBy,setSortBy]=useState('score');
+  const [sortDir,setSortDir]=useState('desc');
+  const [win90,setWin90]=useState(false);
+  const [expanded,setExpanded]=useState(null);
+  const cutoff=useMemo(()=>{if(!win90)return new Date('2000-01-01');const d=new Date();d.setDate(d.getDate()-90);return d;},[win90]);
+  const rows=useMemo(()=>{
+    const s={};
+    events.forEach(e=>{if(new Date(e.date)<cutoff)return;if(!s[e.subject])s[e.subject]={subject:e.subject,evts:[]};s[e.subject].evts.push(e);});
+    return Object.values(s).map(({subject,evts})=>{
+      const pos=evts.filter(e=>e.dir==='Positive').length,neg=evts.filter(e=>e.dir==='Negative').length,neu=evts.filter(e=>e.dir==='Neutral').length;
+      const sc=score(evts),high=evts.filter(e=>e.mag==='High').length;
+      return{subject,total:evts.length,pos,neg,neu,sc,high,evts};
+    }).sort((a,b)=>{const v=sortDir==='asc'?1:-1;return(a[sortBy]>b[sortBy]?1:-1)*v;});
+  },[events,sortBy,sortDir,cutoff]);
+  const maxAbs=Math.max(...rows.map(r=>Math.abs(r.sc)),1);
+  const handleSort=(col)=>{if(sortBy===col)setSortDir(d=>d==='asc'?'desc':'asc');else{setSortBy(col);setSortDir('desc');}};
+  const Th=({k,label,left})=>(<th className={`sc-th${left?' left':''}${sortBy===k?' active':''}`} onClick={()=>handleSort(k)}>{label}{sortBy===k?(sortDir==='desc'?' ↓':' ↑'):''}</th>);
+  return(<div>
+    <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:20,flexWrap:'wrap'}}>
+      <span style={{fontSize:'0.75rem',color:'var(--lnds-text-secondary)'}}>Time window:</span>
+      <button className={`win-btn${!win90?' active':''}`} onClick={()=>setWin90(false)}>All time</button>
+      <button className={`win-btn${win90?' active':''}`}  onClick={()=>setWin90(true)}>Last 90 days</button>
+      <span style={{marginLeft:'auto',fontSize:'0.75rem',color:'var(--lnds-text-secondary)',fontFamily:'Lato, Arial, sans-serif'}}>{rows.length} entities · click headers to sort</span>
+    </div>
+    <div className="panel" style={{padding:0,overflow:'hidden'}}>
+      <table className="sc-table">
+        <thead><tr style={{background:'var(--lnds-bg-surface-muted)'}}>
+          <th className="sc-th" style={{width:20}}></th>
+          <Th k="subject" label="Entity" left/>
+          <Th k="total"   label="Events"/>
+          <Th k="pos"     label="Pos"/>
+          <Th k="neg"     label="Neg"/>
+          <Th k="neu"     label="Neu"/>
+          <Th k="high"    label="High"/>
+          <Th k="sc"      label="Net Score"/>
+        </tr></thead>
+        <tbody>
+          {rows.map((r,i)=>{
+            const isExp=expanded===r.subject;
+            return(<React.Fragment key={r.subject}>
+              <tr className="sc-tr" onClick={()=>setExpanded(isExp?null:r.subject)}>
+                <td className="sc-td" style={{color:'var(--lnds-text-secondary)',fontSize:'0.75rem'}}>{isExp?'▾':'▸'}</td>
+                <td className="sc-td left">{r.subject}</td>
+                <td className="sc-td mono">{r.total}</td>
+                <td className="sc-td mono" style={{color:'#059669',fontWeight:r.pos>r.neg?700:400}}>{r.pos}</td>
+                <td className="sc-td mono" style={{color:'#DC2626',fontWeight:r.neg>r.pos?700:400}}>{r.neg}</td>
+                <td className="sc-td mono" style={{color:'var(--lnds-text-secondary)'}}>{r.neu}</td>
+                <td className="sc-td mono" style={{color:r.high>0?'#D97706':'var(--lnds-text-secondary)',fontWeight:r.high>0?700:400}}>{r.high}</td>
+                <td className="sc-td"><ScoreBar val={r.sc} maxAbs={maxAbs}/></td>
+              </tr>
+              {isExp&&<tr style={{background:'var(--lnds-bg-surface-muted)'}}>
+                <td colSpan={8} style={{padding:'4px 12px 14px 44px'}}>
+                  <div style={{borderLeft:'2px solid var(--lnds-border-default)',paddingLeft:12,marginTop:4}}>
+                    {[...r.evts].sort((a,b)=>new Date(b.date)-new Date(a.date)).map((e,ei)=>(
+                      <div key={e.id||ei} className="expand-ev" onClick={ev=>{ev.stopPropagation();window.EE.openDrawer(EE.adapt(e._raw||e,0));}}>
+                        <span className="expand-date">{fmtDate(e.date)}</span>
+                        <div className="expand-desc">{e.desc}</div>
+                        <div style={{display:'flex',gap:4,flexShrink:0}}>
+                          <span className={`badge badge-${e.dir==='Positive'?'pos':e.dir==='Negative'?'neg':'neu'}`}>{e.dir}</span>
+                          <span className={`badge badge-${e.mag==='High'?'high':e.mag==='Low'?'low':'medium'}`}>{e.mag}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </td>
+              </tr>}
+            </React.Fragment>);
+          })}
+        </tbody>
+      </table>
+    </div>
+    <p style={{fontSize:'0.75rem',color:'var(--lnds-text-secondary)',marginTop:12}}>Net Score = Σ (High:3 / Medium:2 / Low:1) × (Positive:+1 / Negative:−1). Click row to expand events. Click event to open detail.</p>
+  </div>);
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<PolarityScorecard events={window.EE_EVENTS||[]}/>);
+</script>
+</body>
+</html>

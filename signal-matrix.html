@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine — Signal Matrix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+.mx-table{border-collapse:collapse;width:100%;min-width:600px;}
+.mx-th-company{width:140px;padding:var(--lnds-space-2) var(--lnds-space-3);text-align:left;font:var(--lnds-type-detail-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--lnds-text-secondary);border-bottom:2px solid var(--lnds-border-default);position:sticky;left:0;background:var(--lnds-bg-surface-default);z-index:2;}
+.mx-th-type{padding:var(--lnds-space-2);text-align:center;font:var(--lnds-type-detail-xs);text-transform:uppercase;letter-spacing:.04em;color:var(--lnds-text-secondary);border-bottom:2px solid var(--lnds-border-default);max-width:80px;}
+.mx-th-total{padding:var(--lnds-space-2) var(--lnds-space-3);text-align:center;font:var(--lnds-type-detail-xs);color:var(--lnds-interactive-primary);border-bottom:2px solid var(--lnds-border-default);}
+.mx-td-company{padding:var(--lnds-space-3) 10px;font-size:0.75rem;font-weight:700;color:var(--lnds-text-primary);position:sticky;left:0;background:var(--lnds-bg-surface-default);z-index:1;white-space:nowrap;border-bottom:1px solid var(--lnds-border-subdued);}
+.mx-td-cell{padding:var(--lnds-space-2) var(--lnds-space-1);text-align:center;border:1px solid var(--lnds-border-subdued);border-bottom:1px solid var(--lnds-border-subdued);min-width:54px;transition:all .12s;}
+.mx-td-cell:hover{border-color:var(--lnds-interactive-primary)!important;z-index:1;position:relative;}
+.mx-td-total{padding:var(--lnds-space-3);text-align:center;font-size:0.8125rem;font-weight:700;color:var(--lnds-interactive-primary);border-bottom:1px solid var(--lnds-border-subdued);}
+.mx-picker{position:fixed;z-index:250;background:var(--lnds-bg-surface-default);border:1px solid var(--lnds-border-default);border-radius:var(--lnds-corner-4);box-shadow:var(--lnds-elevation-3);width:340px;max-height:420px;display:flex;flex-direction:column;overflow:hidden;}
+.mx-picker-hd{padding:var(--lnds-space-4) var(--lnds-space-5) var(--lnds-space-3);border-bottom:1px solid var(--lnds-border-subdued);flex-shrink:0;display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lnds-space-3);}
+.mx-picker-title{;font-size:0.8125rem;font-weight:700;color:var(--lnds-text-primary);}
+.mx-picker-sub{font-size:0.625rem;color:var(--lnds-interactive-primary);margin-top:var(--lnds-space-1);}
+.mx-picker-close{width:22px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:var(--lnds-corner-1);font-size:0.875rem;color:var(--lnds-text-secondary);flex-shrink:0;transition:background .12s;}
+.mx-picker-close:hover{background:var(--lnds-bg-canvas-secondary);color:var(--lnds-text-primary);}
+.mx-picker-list{overflow-y:auto;padding:6px 0;}
+.mx-ev-row{padding:var(--lnds-space-3) var(--lnds-space-5);cursor:pointer;transition:background .1s;display:flex;flex-direction:column;gap:var(--lnds-space-2);border-bottom:1px solid var(--lnds-border-subdued);}
+.mx-ev-row:hover{background:var(--lnds-bg-surface-muted);}
+.mx-ev-row:last-child{border-bottom:none;}
+.mx-ev-desc{font-size:0.75rem;color:var(--lnds-text-primary);line-height:1.4;}
+.mx-ev-meta{display:flex;gap:var(--lnds-space-2);flex-wrap:wrap;align-items:center;}
+.mx-ev-date{font-size:0.625rem;color:var(--lnds-text-secondary);margin-left:auto;}
+.mx-picker-backdrop{position:fixed;inset:0;z-index:249;}
+
+/* Phase 5: focus-visible for matrix cells and picker */
+.mx-td-cell:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:-1px;position:relative;z-index:1;}
+.mx-picker-close:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:2px;}
+.mx-ev-row:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:-2px;}
+</style>
+  <script>
+    // Pre-apply nav collapsed state before first paint to prevent width flash
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg></div>
+      <div class="page-title"><h1>Signal Matrix</h1><div class="breadcrumb">Event Engine · Company × event-type heatmap</div></div>
+      <div class="file-chip" id="file-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="fc-name" id="fc-name"></span></div>
+    </div>
+    <a class="header-action" href="analysis.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All views</a>
+  </header>
+  <div class="react-body"><div id="root"></div></div>
+</div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('signal-matrix');EE.initHeader();
+const raw=sessionStorage.getItem('ee_events');
+if(!raw){window.location.href='upload.html';}
+const TYPE_LABELS={"type:001-001":"Earnings Update","type:001-002":"Guidance Update","type:001-003":"Revenue Growth","type:001-006":"Profitability","type:001-011":"Equity Raised","type:001-012":"Debt Issuance","type:001-015":"Credit Rating","type:001-016":"Cost Savings","type:001-017":"Workforce","type:001-021":"Analyst Updates","type:002-001":"Strategic Repos.","type:002-004":"Market Entry","type:002-005":"Market Exit","type:002-008":"Geo. Expansion","type:002-022":"Divestiture","type:002-023":"Partnership","type:002-025":"M&A Intent","type:002-028":"Ownership Chg.","type:002-029":"Leadership Chg.","type:002-030":"Roadmap"};
+window.EE_EVENTS=JSON.parse(raw).map((e,i)=>({
+  _raw:e,id:e.event_id||('e'+i),subject:EE.getEntityName((e.subject_normalized||'').trim())||e.subject||'Unknown',
+  date:(e.temporal||{}).date||e.date||'',
+  desc:e.short_description||e.description||'',
+  type:(e.event_type||'').replace('urn:events-type:','type:'),
+  dir:e.impact_direction||'Neutral',mag:e.impact_magnitude||'Medium',status:e.status||'',
+}));
+</script>
+<script type="text/babel">
+const {useState,useMemo}=React;
+const fmtDate=(d)=>{if(!d)return'—';try{return new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}catch{return d;}};
+const cellBg=(evts)=>{
+  if(!evts.length)return'transparent';
+  const pos=evts.filter(e=>e.dir==='Positive').length,neg=evts.filter(e=>e.dir==='Negative').length,n=evts.length;
+  if(pos>neg)return`rgba(5,150,105,${0.1+0.5*(pos/n)})`;
+  if(neg>pos)return`rgba(220,38,38,${0.1+0.5*(neg/n)})`;
+  return'rgba(100,116,139,0.15)';
+};
+const netCol=(evts)=>{
+  const pos=evts.filter(e=>e.dir==='Positive').length,neg=evts.filter(e=>e.dir==='Negative').length;
+  return pos>neg?'#059669':neg>pos?'#DC2626':'var(--lnds-text-secondary)';
+};
+
+function EventPicker({evts,subject,typeLabel,anchorRect,onClose}){
+  const ref=React.useRef(null);
+  React.useEffect(()=>{
+    if(!ref.current||!anchorRect)return;
+    const el=ref.current;
+    const vw=window.innerWidth,vh=window.innerHeight;
+    let top=anchorRect.bottom+6,left=anchorRect.left;
+    if(top+el.offsetHeight>vh-12)top=anchorRect.top-el.offsetHeight-6;
+    if(left+el.offsetWidth>vw-12)left=vw-el.offsetWidth-12;
+    el.style.top=top+'px';el.style.left=left+'px';
+  });
+  const open=(e,i)=>{onClose();window.EE.openDrawer(EE.adapt(e._raw||e,i));};
+  return(<>
+    <div className="mx-picker-backdrop" onClick={onClose}/>
+    <div className="mx-picker" ref={ref} style={{top:0,left:0}}>
+      <div className="mx-picker-hd">
+        <div><div className="mx-picker-title">{subject}</div><div className="mx-picker-sub">{typeLabel} · {evts.length} event{evts.length!==1?'s':''}</div></div>
+        <button className="mx-picker-close" onClick={onClose}>✕</button>
+      </div>
+      <div className="mx-picker-list">
+        {evts.map((e,i)=>(
+          <div key={e.id||i} className="mx-ev-row" onClick={()=>open(e,i)}>
+            <div className="mx-ev-desc">{e.desc||'—'}</div>
+            <div className="mx-ev-meta">
+              <span className={`badge badge-${e.dir==='Positive'?'pos':e.dir==='Negative'?'neg':'neu'}`}>{e.dir}</span>
+              <span className={`badge badge-${e.mag==='High'?'high':e.mag==='Low'?'low':'medium'}`}>{e.mag}</span>
+              {e.status&&<span dangerouslySetInnerHTML={{__html:window.EE.statusChip(e.status,{size:"sm"})}}/>}
+              <span className="mx-ev-date">{fmtDate(e.date)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </>);
+}
+
+function SignalMatrix({events}){
+  const [picker,setPicker]=useState(null); // {evts, subject, typeLabel, anchorRect}
+  const subs=useMemo(()=>{const cnt={};events.forEach(e=>{cnt[e.subject]=(cnt[e.subject]||0)+1;});return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([s])=>s).slice(0,16);},[events]);
+  const types=useMemo(()=>{const cnt={};events.forEach(e=>{cnt[e.type]=(cnt[e.type]||0)+1;});return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([t])=>t).slice(0,12);},[events]);
+  const mx=useMemo(()=>{const m={};subs.forEach(s=>{m[s]={};types.forEach(t=>{m[s][t]=events.filter(e=>e.subject===s&&e.type===t);});});return m;},[events,subs,types]);
+
+  const handleCell=(evts,s,t,domEvt)=>{
+    if(!evts.length)return;
+    if(evts.length===1){window.EE.openDrawer(EE.adapt(evts[0]._raw||evts[0],0));return;}
+    const r=domEvt.currentTarget.getBoundingClientRect();
+    setPicker({evts,subject:s,typeLabel:TYPE_LABELS[t]||t,anchorRect:r});
+  };
+
+  return(
+    <div>
+      <p style={{fontSize:'0.75rem',color:'var(--lnds-text-secondary)',marginBottom:12}}>
+        Click any cell to open event details.&nbsp;<span style={{color:'#059669',fontWeight:700}}>■ Net positive</span>&nbsp;&nbsp;<span style={{color:'#DC2626',fontWeight:700}}>■ Net negative</span>&nbsp;&nbsp;Opacity = event volume
+      </p>
+      <div style={{overflowX:'auto'}}>
+        <div className="panel" style={{padding:0,overflow:'hidden'}}>
+          <table className="mx-table">
+            <thead><tr>
+              <th className="mx-th-company">Company</th>
+              {types.map(t=><th key={t} className="mx-th-type"><span style={{display:'block',maxWidth:72,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{TYPE_LABELS[t]||t}</span></th>)}
+              <th className="mx-th-total">Total</th>
+            </tr></thead>
+            <tbody>
+              {subs.map(s=>{
+                const rowT=events.filter(e=>e.subject===s).length;
+                return(<tr key={s}>
+                  <td className="mx-td-company">{s}</td>
+                  {types.map(t=>{
+                    const evts=mx[s][t];
+                    const isActive=picker?.subject===s&&picker?.typeLabel===(TYPE_LABELS[t]||t);
+                    return(<td key={t} className="mx-td-cell"
+                      style={{background:cellBg(evts),cursor:evts.length?'pointer':'default',
+                        border:isActive?'1px solid var(--lnds-interactive-primary)':'1px solid var(--lnds-border-subdued)',
+                        outline:isActive?'2px solid var(--lnds-interactive-primary)':'none'}}
+                      onClick={(domEvt)=>handleCell(evts,s,t,domEvt)}>
+                      {evts.length>0&&<span style={{fontSize:'0.8125rem',fontWeight:700,fontFamily:'Lato, Arial, sans-serif',color:netCol(evts)}}>{evts.length}</span>}
+                    </td>);
+                  })}
+                  <td className="mx-td-total">{rowT}</td>
+                </tr>);
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {picker&&<EventPicker {...picker} onClose={()=>setPicker(null)}/>}
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<SignalMatrix events={window.EE_EVENTS||[]}/>);
+</script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Engine — Entity Profile</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ee-theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/recharts@2.9.0/umd/Recharts.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+.ep-select{padding:8px 12px;border:1px solid var(--lnds-border-default);border-radius:var(--lnds-corner-2);font-size:0.8125rem;font-family:inherit;color:var(--lnds-text-primary);background:var(--lnds-bg-surface-default);cursor:pointer;outline:none;min-width:220px;}
+.ep-select:focus{border-color:var(--lnds-interactive-primary);}
+.ep-statbox{background:var(--lnds-bg-surface-default);border:1px solid var(--lnds-border-default);border-radius:var(--lnds-corner-4);padding:var(--lnds-space-5) var(--lnds-space-6);flex:1;text-align:center;}
+.ep-statnum{;font-size:1.375rem;font-weight:700;line-height:1;}
+.ep-statlbl{font:var(--lnds-type-detail-xs);text-transform:uppercase;letter-spacing:.05em;color:var(--lnds-text-secondary);margin-top:var(--lnds-space-1);}
+.ep-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:var(--lnds-space-5);margin-bottom:14px;}
+.ep-grid-aside{display:grid;grid-template-columns:220px 1fr;gap:var(--lnds-space-5);}
+.co-entity{display:flex;justify-content:space-between;align-items:center;padding:var(--lnds-space-2) 0;border-bottom:1px solid var(--lnds-border-subdued);}
+.co-entity:last-child{border-bottom:none;}
+.co-name{font:var(--lnds-type-detail-sm);color:var(--lnds-text-primary);}
+.co-role{font-size:0.625rem;color:var(--lnds-interactive-primary);}
+.co-count{font-size:0.75rem;font-weight:700;color:var(--lnds-text-secondary);}
+.ev-log-row{padding:var(--lnds-space-3) 0;border-bottom:1px solid var(--lnds-border-subdued);display:flex;gap:10px;align-items:flex-start;cursor:pointer;transition:background .1s;}
+.ev-log-row:hover{background:var(--lnds-bg-surface-muted);}
+.ev-log-row:last-child{border-bottom:none;}
+.ev-log-date{font-size:0.625rem;color:var(--lnds-text-secondary);white-space:nowrap;margin-top:var(--lnds-space-1);min-width:80px;}
+.ev-log-desc{flex:1;font-size:0.75rem;color:var(--lnds-text-primary);line-height:1.4;}
+@media(max-width:800px){.ep-grid-2,.ep-grid-aside{grid-template-columns:1fr;}}
+
+/* Phase 5: focus-visible for event log rows */
+.ev-log-row:focus-visible{outline:2px solid var(--lnds-border-focus);outline-offset:-2px;}
+</style>
+  <script>
+    // Pre-apply nav collapsed state before first paint to prevent width flash
+    if (sessionStorage.getItem('ee_nav_collapsed') === '1') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var nav = document.getElementById('ee-nav');
+        if (nav) nav.classList.add('collapsed');
+      });
+    }
+  </script>
+</head>
+<body>
+<nav class="sb" id="ee-nav"></nav>
+<div class="main">
+  <header class="ee-header">
+    <div class="hl">
+      <div class="pt-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+      <div class="page-title"><h1>Entity Profile</h1><div class="breadcrumb">Event Engine · 360° entity deep-dive</div></div>
+      <div class="file-chip" id="file-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="fc-name" id="fc-name"></span></div>
+    </div>
+    <a class="header-action" href="analysis.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All views</a>
+  </header>
+  <div class="react-body"><div id="root"></div></div>
+</div>
+<script src="ee-shared.js"></script>
+<script>
+EE.buildNav('entity-profile');EE.initHeader();
+const raw=sessionStorage.getItem('ee_events');
+if(!raw){window.location.href='upload.html';}
+const TYPE_LABELS={"type:001-001":"Earnings Update","type:001-002":"Guidance Update","type:001-006":"Profitability","type:001-011":"Equity Raised","type:001-015":"Credit Rating","type:001-016":"Cost Savings","type:001-017":"Workforce","type:001-021":"Analyst Updates","type:002-001":"Strategic Repos.","type:002-004":"Market Entry","type:002-005":"Market Exit","type:002-008":"Geo. Expansion","type:002-022":"Divestiture","type:002-023":"Partnership","type:002-025":"M&A Intent","type:002-028":"Ownership Chg.","type:002-029":"Leadership Chg."};
+window.EE_EVENTS=JSON.parse(raw).map((e,i)=>({
+  _raw:e,id:e.event_id||('e'+i),subject:EE.getEntityName((e.subject_normalized||'').trim())||e.subject||'Unknown',
+  date:(e.temporal||{}).date||e.date||'',
+  desc:e.short_description||e.description||'',
+  type:(e.event_type||'').replace('urn:events-type:','type:'),
+  dir:e.impact_direction||'Neutral',mag:e.impact_magnitude||'Medium',status:e.status||'',
+  entities:(e.entities||[]).map(en=>({name:en.name||'',role:en.role||'Related'})),
+}));
+</script>
+<script type="text/babel">
+const {useState,useMemo}=React;
+const {BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,Cell}=window.Recharts||{};
+const fmtDate=(d)=>{if(!d)return'—';try{return new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}catch{return d;}};
+const netScore=(evts)=>evts.reduce((s,e)=>{const w=e.mag==='High'?3:e.mag==='Medium'?2:1;return s+(e.dir==='Positive'?w:e.dir==='Negative'?-w:0);},0);
+
+function EntityProfile({events}){
+  const subjects=useMemo(()=>{const cnt={};events.forEach(e=>{cnt[e.subject]=(cnt[e.subject]||0)+1;});return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([s])=>s);},[events]);
+  const [sel,setSel]=useState(subjects[0]||'');
+  const evts=useMemo(()=>events.filter(e=>e.subject===sel).sort((a,b)=>new Date(b.date)-new Date(a.date)),[events,sel]);
+  const stats=useMemo(()=>({total:evts.length,pos:evts.filter(e=>e.dir==='Positive').length,neg:evts.filter(e=>e.dir==='Negative').length,neu:evts.filter(e=>e.dir==='Neutral').length,high:evts.filter(e=>e.mag==='High').length,sc:netScore(evts)}),[evts]);
+  const typeData=useMemo(()=>{const cnt={};evts.forEach(e=>{const l=TYPE_LABELS[e.type]||e.type;cnt[l]=(cnt[l]||0)+1;});return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([t,c])=>({name:t,count:c}));},[evts]);
+  const related=useMemo(()=>{const map={};evts.forEach(e=>{e.entities.filter(en=>en.role!=='Subject'&&en.name).forEach(en=>{if(!map[en.name])map[en.name]={name:en.name,role:en.role,count:0};map[en.name].count++;});});return Object.values(map).sort((a,b)=>b.count-a.count);},[evts]);
+  const ttStyle={background:'var(--lnds-bg-surface-default)',border:'1px solid var(--lnds-border-default)',borderRadius:6,padding:'6px 10px',fontSize:'0.75rem',color:'var(--lnds-text-primary)'};
+  const ScoreColor=stats.sc>0?'#059669':stats.sc<0?'#DC2626':'var(--lnds-text-secondary)';
+  return(<div>
+    <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:20,flexWrap:'wrap'}}>
+      <select className="ep-select" value={sel} onChange={e=>setSel(e.target.value)}>
+        {subjects.map(s=><option key={s} value={s}>{s}</option>)}
+      </select>
+      <span style={{fontSize:'0.75rem',color:'var(--lnds-text-secondary)'}}>Select an entity to explore its 360° event profile</span>
+    </div>
+    <div style={{display:'flex',gap:8,marginBottom:20,flexWrap:'wrap'}}>
+      <div className="ep-statbox"><div className="ep-statnum">{stats.total}</div><div className="ep-statlbl">Total Events</div></div>
+      <div className="ep-statbox"><div className="ep-statnum" style={{color:'#059669'}}>{stats.pos}</div><div className="ep-statlbl">Positive</div></div>
+      <div className="ep-statbox"><div className="ep-statnum" style={{color:'#DC2626'}}>{stats.neg}</div><div className="ep-statlbl">Negative</div></div>
+      <div className="ep-statbox"><div className="ep-statnum" style={{color:'#D97706'}}>{stats.high}</div><div className="ep-statlbl">High Impact</div></div>
+      <div className="ep-statbox"><div className="ep-statnum" style={{color:ScoreColor}}>{stats.sc>0?'+':''}{stats.sc}</div><div className="ep-statlbl">Net Score</div></div>
+    </div>
+    {BarChart&&<div className="ep-grid-2">
+      <div className="panel">
+        <div className="panel-title">Event Types</div>
+        <ResponsiveContainer width="100%" height={180}>
+          <BarChart data={typeData} layout="vertical" margin={{left:0,right:16,top:0,bottom:0}}>
+            <XAxis type="number" tick={{fill:'#8892A4',fontSize:'0.625rem'}} axisLine={false} tickLine={false}/>
+            <YAxis type="category" dataKey="name" width={120} tick={{fill:'#1A1C2E',fontSize:'0.625rem'}} axisLine={false} tickLine={false}/>
+            <Tooltip contentStyle={ttStyle} cursor={{fill:'#EEF2F9'}}/>
+            <Bar dataKey="count" radius={2}>{typeData.map((_,i)=><Cell key={i} fill="#5B50F5"/>)}</Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="panel">
+        <div className="panel-title">Impact Direction</div>
+        <ResponsiveContainer width="100%" height={180}>
+          <BarChart data={[{name:'Positive',v:stats.pos},{name:'Negative',v:stats.neg},{name:'Neutral',v:stats.neu}]}>
+            <XAxis dataKey="name" tick={{fill:'#8892A4',fontSize:'0.75rem'}} axisLine={false} tickLine={false}/>
+            <YAxis tick={{fill:'#8892A4',fontSize:'0.625rem'}} axisLine={false} tickLine={false}/>
+            <Tooltip contentStyle={ttStyle}/>
+            <Bar dataKey="v" radius={3}>{['#059669','#DC2626','#94A3B8'].map((c,i)=><Cell key={i} fill={c}/>)}</Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>}
+    <div className="ep-grid-aside">
+      <div className="panel">
+        <div className="panel-title">Co-appearing Entities</div>
+        <div style={{marginTop:8}}>
+          {related.length===0&&<p style={{fontSize:'0.75rem',color:'var(--lnds-text-secondary)'}}>None found</p>}
+          {related.map(re=>(
+            <div key={re.name} className="co-entity">
+              <div><div className="co-name">{re.name}</div><div className="co-role">{re.role}</div></div>
+              <span className="co-count">{re.count}×</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="panel" style={{overflow:'hidden',display:'flex',flexDirection:'column'}}>
+        <div className="panel-title">All Events · Most Recent First</div>
+        <div style={{flex:1,overflowY:'auto',maxHeight:340,marginTop:8}}>
+          {evts.map(e=>(
+            <div key={e.id} className="ev-log-row" tabIndex={0} role="button" onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')window.EE.openDrawer(EE.adapt(e._raw||e,0));}} onClick={()=>window.EE.openDrawer(EE.adapt(e._raw||e,0))}>
+              <span className="ev-log-date">{fmtDate(e.date)}</span>
+              <div className="ev-log-desc">{e.desc}</div>
+              <div style={{display:'flex',gap:4,flexShrink:0}}>
+                <span className={`badge badge-${e.dir==='Positive'?'pos':e.dir==='Negative'?'neg':'neu'}`}>{e.dir}</span>
+                <span className={`badge badge-${e.mag==='High'?'high':e.mag==='Low'?'low':'medium'}`}>{e.mag}</span>
+              </div>
+            </div>
+          ))}
+          {evts.length===0&&<p style={{fontSize:'0.75rem',color:'var(--lnds-text-secondary)'}}>No events for this entity.</p>}
+        </div>
+      </div>
+    </div>
+  </div>);
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<EntityProfile events={window.EE_EVENTS||[]}/>);
+</script>
+</body>
+</html>
